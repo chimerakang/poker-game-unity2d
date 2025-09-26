@@ -1,0 +1,39 @@
+2025/09/25 15:33:55 🔐 Auth Service starting on port 8001
+2025/09/25 15:33:55 🗄️  Connected to PostgreSQL at localhost:5432
+2025/09/25 15:33:55 🔥 Connected to Redis at localhost:6379
+Deleted 0 expired sessions
+Deleted 0 expired sessions
+Deleted 0 expired sessions
+Deleted 0 expired sessions
+Deleted 0 expired sessions
+Deleted 0 expired sessions
+Deleted 0 expired sessions
+Deleted 0 expired sessions
+Deleted 0 expired sessions
+Deleted 0 expired sessions
+Deleted 0 expired sessions
+Deleted 0 expired sessions
+Deleted 0 expired sessions
+Deleted 0 expired sessions
+Deleted 0 expired sessions
+Deleted 0 expired sessions
+Deleted 0 expired sessions
+Deleted 0 expired sessions
+Deleted 0 expired sessions
+Deleted 0 expired sessions
+Deleted 0 expired sessions
+Deleted 0 expired sessions
+Deleted 0 expired sessions
+Deleted 0 expired sessions
+Deleted 0 expired sessions
+Deleted 0 expired sessions
+Deleted 0 expired sessions
+Deleted 0 expired sessions
+Deleted 0 expired sessions
+Deleted 0 expired sessions
+Deleted 0 expired sessions
+Deleted 0 expired sessions
+2025/09/27 00:34:01 Failed to cleanup expired sessions: failed to delete expired sessions: failed to connect to `host=localhost user=poker database=poker_game`: dial error (dial tcp 127.0.0.1:5432: connect: connection refused)
+2025/09/27 01:34:02 Failed to cleanup expired sessions: failed to delete expired sessions: failed to connect to `host=localhost user=poker database=poker_game`: dial error (dial tcp 127.0.0.1:5432: connect: connection refused)
+2025/09/27 02:34:00 Failed to cleanup expired sessions: failed to delete expired sessions: failed to connect to `host=localhost user=poker database=poker_game`: dial error (dial tcp 127.0.0.1:5432: connect: connection refused)
+2025/09/27 03:34:01 Failed to cleanup expired sessions: failed to delete expired sessions: failed to connect to `host=localhost user=poker database=poker_game`: dial error (dial tcp 127.0.0.1:5432: connect: connection refused)

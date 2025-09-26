@@ -1,0 +1,395 @@
+version: '3.8'
+
+networks:
+  test-network:
+    driver: bridge
+
+volumes:
+  postgres-test-data:
+  redis-test-data:
+
+services:
+  # =================
+  # 測試資料庫服務
+  # =================
+  postgres-test:
+    image: postgres:13-alpine
+    container_name: poker-postgres-test
+    networks:
+      - test-network
+    environment:
+      POSTGRES_DB: poker_test
+      POSTGRES_USER: testuser
+      POSTGRES_PASSWORD: testpass
+      POSTGRES_INITDB_ARGS: "--encoding=UTF-8 --locale=C"
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres-test-data:/var/lib/postgresql/data
+      - ./migrations:/docker-entrypoint-initdb.d/
+      - ./scripts/postgres-healthcheck.sh:/usr/local/bin/healthcheck.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U testuser -d poker_test"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  redis-test:
+    image: redis:6-alpine
+    container_name: poker-redis-test
+    networks:
+      - test-network
+    environment:
+      REDIS_PASSWORD: testpass
+    ports:
+      - "6380:6379"
+    volumes:
+      - redis-test-data:/data
+      - ./configs/redis-test.conf:/usr/local/etc/redis/redis.conf:ro
+    command: redis-server /usr/local/etc/redis/redis.conf --requirepass testpass
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "testpass", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # =================
+  # Go 後端微服務測試
+  # =================
+  auth-service-test:
+    build:
+      context: ./poker-backend
+      dockerfile: cmd/auth/Dockerfile.test
+    container_name: poker-auth-test
+    networks:
+      - test-network
+    environment:
+      # 資料庫配置
+      DB_HOST: postgres-test
+      DB_PORT: 5432
+      DB_NAME: poker_test
+      DB_USER: testuser
+      DB_PASSWORD: testpass
+      DB_SSL_MODE: disable
+
+      # Redis 配置
+      REDIS_HOST: redis-test
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: testpass
+      REDIS_DB: 0
+
+      # 服務配置
+      SERVER_PORT: 9001
+      SERVER_HOST: 0.0.0.0
+      JWT_SECRET: test_jwt_secret_key_for_testing_only
+      JWT_EXPIRES_IN: 24h
+
+      # 日誌配置
+      LOG_LEVEL: debug
+      LOG_FORMAT: json
+
+      # 測試模式
+      ENVIRONMENT: test
+      ENABLE_DEBUG: "true"
+    ports:
+      - "9001:9001"
+    depends_on:
+      postgres-test:
+        condition: service_healthy
+      redis-test:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:9001/health"]
+      interval: 15s
+      timeout: 10s
+      retries: 3
+    restart: unless-stopped
+    volumes:
+      - ./test-results/auth:/app/test-results
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  game-service-test:
+    build:
+      context: ./poker-backend
+      dockerfile: cmd/game/Dockerfile.test
+    container_name: poker-game-test
+    networks:
+      - test-network
+    environment:
+      # 資料庫配置
+      DB_HOST: postgres-test
+      DB_PORT: 5432
+      DB_NAME: poker_test
+      DB_USER: testuser
+      DB_PASSWORD: testpass
+
+      # Redis 配置
+      REDIS_HOST: redis-test
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: testpass
+      REDIS_DB: 1
+
+      # 服務依賴
+      AUTH_SERVICE_URL: auth-service-test:9001
+      USER_SERVICE_URL: user-service-test:9003
+
+      # 服務配置
+      SERVER_PORT: 9002
+      GRPC_PORT: 9012
+      SERVER_HOST: 0.0.0.0
+
+      # 遊戲配置
+      MAX_TABLES: 100
+      MAX_PLAYERS_PER_TABLE: 10
+      DEFAULT_TIMEOUT: 30s
+
+      # 測試模式
+      ENVIRONMENT: test
+      ENABLE_DEBUG: "true"
+      LOG_LEVEL: debug
+    ports:
+      - "9002:9002"
+      - "9012:9012"
+    depends_on:
+      postgres-test:
+        condition: service_healthy
+      redis-test:
+        condition: service_healthy
+      auth-service-test:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:9002/health"]
+      interval: 15s
+      timeout: 10s
+      retries: 3
+    restart: unless-stopped
+    volumes:
+      - ./test-results/game:/app/test-results
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  user-service-test:
+    build:
+      context: ./poker-backend
+      dockerfile: cmd/user/Dockerfile.test
+    container_name: poker-user-test
+    networks:
+      - test-network
+    environment:
+      # 資料庫配置
+      DB_HOST: postgres-test
+      DB_PORT: 5432
+      DB_NAME: poker_test
+      DB_USER: testuser
+      DB_PASSWORD: testpass
+
+      # 服務依賴
+      AUTH_SERVICE_URL: auth-service-test:9001
+
+      # 服務配置
+      SERVER_PORT: 9003
+      SERVER_HOST: 0.0.0.0
+
+      # 測試模式
+      ENVIRONMENT: test
+      LOG_LEVEL: debug
+    ports:
+      - "9003:9003"
+    depends_on:
+      postgres-test:
+        condition: service_healthy
+      auth-service-test:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:9003/health"]
+      interval: 15s
+      timeout: 10s
+      retries: 3
+    restart: unless-stopped
+    volumes:
+      - ./test-results/user:/app/test-results
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # =================
+  # 測試協調服務
+  # =================
+  test-orchestrator:
+    build:
+      context: .
+      dockerfile: Dockerfile.test-orchestrator
+    container_name: poker-test-orchestrator
+    networks:
+      - test-network
+    environment:
+      # 服務端點
+      AUTH_SERVICE_URL: http://auth-service-test:9001
+      GAME_SERVICE_URL: http://game-service-test:9002
+      USER_SERVICE_URL: http://user-service-test:9003
+
+      # 資料庫配置
+      DB_HOST: postgres-test
+      DB_PORT: 5432
+      DB_NAME: poker_test
+      DB_USER: testuser
+      DB_PASSWORD: testpass
+
+      # Redis 配置
+      REDIS_HOST: redis-test
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: testpass
+
+      # 測試配置
+      TEST_TIMEOUT: 30m
+      PARALLEL_TESTS: 4
+      TEST_SCENARIOS: "basic,royal_flush,tournament,stress"
+
+      # 報告配置
+      REPORT_FORMAT: "json,html,xml"
+      REPORT_PATH: /app/results
+    depends_on:
+      auth-service-test:
+        condition: service_healthy
+      game-service-test:
+        condition: service_healthy
+      user-service-test:
+        condition: service_healthy
+    volumes:
+      - ./test-results:/app/results
+      - ./test-scenarios:/app/scenarios
+    command: ["./scripts/run-comprehensive-tests.sh"]
+    restart: "no"
+
+  # =================
+  # Unity 測試環境模擬器
+  # =================
+  unity-test-client:
+    image: gableroux/unity3d:2022.3.55f1
+    container_name: poker-unity-test
+    networks:
+      - test-network
+    environment:
+      # Unity 配置
+      UNITY_USERNAME: ${UNITY_USERNAME:-""}
+      UNITY_PASSWORD: ${UNITY_PASSWORD:-""}
+      UNITY_SERIAL: ${UNITY_SERIAL:-""}
+
+      # 測試配置
+      GAME_SERVER_URL: game-service-test:9002
+      AUTH_SERVER_URL: auth-service-test:9001
+      TEST_MODE: headless
+      SCREEN_WIDTH: 1920
+      SCREEN_HEIGHT: 1080
+
+      # 測試場景
+      TEST_SCENES: "LoginScene,MenuScene,GameScene"
+      AUTO_RUN_TESTS: "true"
+    volumes:
+      - ./UnityProject/PokerGame:/app/project
+      - ./test-results/unity:/app/results
+    depends_on:
+      auth-service-test:
+        condition: service_healthy
+      game-service-test:
+        condition: service_healthy
+    command: >
+      bash -c "
+        echo 'Starting Unity test runner...'
+        unity-editor -batchmode -quit -projectPath /app/project \
+        -runTests -testPlatform playmode \
+        -testResults /app/results/unity-test-results.xml \
+        -logFile /app/results/unity-test.log
+      "
+    restart: "no"
+
+  # =================
+  # 監控和觀測服務
+  # =================
+  test-monitor:
+    image: prom/prometheus:latest
+    container_name: poker-test-monitor
+    networks:
+      - test-network
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./configs/prometheus-test.yml:/etc/prometheus/prometheus.yml:ro
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--web.console.libraries=/etc/prometheus/console_libraries'
+      - '--web.console.templates=/etc/prometheus/consoles'
+      - '--storage.tsdb.retention.time=1h'
+      - '--web.enable-lifecycle'
+    restart: unless-stopped
+
+  # =================
+  # 負載測試服務
+  # =================
+  load-test:
+    build:
+      context: ./tests/load
+      dockerfile: Dockerfile
+    container_name: poker-load-test
+    networks:
+      - test-network
+    environment:
+      TARGET_HOST: game-service-test
+      TARGET_PORT: 9002
+      CONCURRENT_USERS: 100
+      TEST_DURATION: 300s
+      RAMP_UP_TIME: 60s
+    volumes:
+      - ./test-results/load:/app/results
+    depends_on:
+      - game-service-test
+      - auth-service-test
+    profiles:
+      - load-testing
+    restart: "no"
+
+  # =================
+  # 測試結果收集器
+  # =================
+  test-collector:
+    image: alpine:latest
+    container_name: poker-test-collector
+    networks:
+      - test-network
+    volumes:
+      - ./test-results:/results
+      - ./scripts/collect-results.sh:/collect-results.sh:ro
+    command: >
+      sh -c "
+        echo 'Waiting for tests to complete...'
+        sleep 60
+        sh /collect-results.sh
+        echo 'Test results collection completed'
+      "
+    depends_on:
+      - test-orchestrator
+    profiles:
+      - collection
+    restart: "no"

@@ -1,0 +1,103 @@
+syntax = "proto3";
+
+package table.v1;
+
+option go_package = "poker-backend/api/proto/table";
+
+import "google/protobuf/timestamp.proto";
+
+service TableService {
+  rpc CreateTable(CreateTableRequest) returns (CreateTableResponse);
+  rpc GetTableList(GetTableListRequest) returns (GetTableListResponse);
+  rpc GetTableInfo(GetTableInfoRequest) returns (GetTableInfoResponse);
+  rpc UpdateTableSettings(UpdateTableSettingsRequest) returns (UpdateTableSettingsResponse);
+  rpc DeleteTable(DeleteTableRequest) returns (DeleteTableResponse);
+}
+
+message CreateTableRequest {
+  string owner_id = 1;
+  string name = 2;
+  TableSettings settings = 3;
+  bool is_private = 4;
+  string password = 5;
+}
+
+message CreateTableResponse {
+  string table_id = 1;
+  bool success = 2;
+  string message = 3;
+}
+
+message GetTableListRequest {
+  int32 page = 1;
+  int32 page_size = 2;
+  bool include_private = 3;
+  string filter_owner = 4;
+}
+
+message GetTableListResponse {
+  repeated TableInfo tables = 1;
+  int32 total_count = 2;
+  int32 current_page = 3;
+  int32 total_pages = 4;
+}
+
+message GetTableInfoRequest {
+  string table_id = 1;
+}
+
+message GetTableInfoResponse {
+  TableInfo table = 1;
+  bool success = 2;
+  string message = 3;
+}
+
+message UpdateTableSettingsRequest {
+  string table_id = 1;
+  string owner_id = 2;
+  TableSettings settings = 3;
+}
+
+message UpdateTableSettingsResponse {
+  bool success = 1;
+  string message = 2;
+}
+
+message DeleteTableRequest {
+  string table_id = 1;
+  string owner_id = 2;
+}
+
+message DeleteTableResponse {
+  bool success = 1;
+  string message = 2;
+}
+
+message TableSettings {
+  int32 max_players = 1;
+  int32 small_blind = 2;
+  int32 big_blind = 3;
+  int32 min_buy_in = 4;
+  int32 max_buy_in = 5;
+  GameMode game_mode = 6;
+}
+
+enum GameMode {
+  NO_BOTS = 0;
+  WITH_BOTS = 1;
+  MIXED = 2;
+}
+
+message TableInfo {
+  string id = 1;
+  string name = 2;
+  string owner_id = 3;
+  string owner_nickname = 4;
+  TableSettings settings = 5;
+  int32 current_players = 6;
+  bool is_active = 7;
+  bool is_private = 8;
+  bool is_game_running = 9;
+  google.protobuf.Timestamp created_at = 10;
+  google.protobuf.Timestamp updated_at = 11;
+}

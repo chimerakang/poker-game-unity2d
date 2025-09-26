@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: poker-game
+  labels:
+    name: poker-game
+    environment: production

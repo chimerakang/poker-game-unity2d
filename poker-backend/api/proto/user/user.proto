@@ -1,0 +1,123 @@
+syntax = "proto3";
+
+package user.v1;
+
+option go_package = "poker-backend/api/proto/user";
+
+import "google/protobuf/timestamp.proto";
+
+service UserService {
+  rpc GetUserProfile(GetUserProfileRequest) returns (GetUserProfileResponse);
+  rpc UpdateUserProfile(UpdateUserProfileRequest) returns (UpdateUserProfileResponse);
+  rpc GetUserStats(GetUserStatsRequest) returns (GetUserStatsResponse);
+  rpc AddTokens(AddTokensRequest) returns (AddTokensResponse);
+  rpc DeductTokens(DeductTokensRequest) returns (DeductTokensResponse);
+  rpc GetLeaderboard(GetLeaderboardRequest) returns (GetLeaderboardResponse);
+}
+
+message GetUserProfileRequest {
+  string user_id = 1;
+}
+
+message GetUserProfileResponse {
+  UserProfile user = 1;
+  bool success = 2;
+  string message = 3;
+}
+
+message UpdateUserProfileRequest {
+  string user_id = 1;
+  string nickname = 2;
+  string email = 3;
+}
+
+message UpdateUserProfileResponse {
+  bool success = 1;
+  string message = 2;
+  UserProfile user = 3;
+}
+
+message GetUserStatsRequest {
+  string user_id = 1;
+}
+
+message GetUserStatsResponse {
+  UserStats stats = 1;
+  bool success = 2;
+  string message = 3;
+}
+
+message AddTokensRequest {
+  string user_id = 1;
+  int32 amount = 2;
+  string reason = 3;
+}
+
+message AddTokensResponse {
+  bool success = 1;
+  string message = 2;
+  int32 new_balance = 3;
+}
+
+message DeductTokensRequest {
+  string user_id = 1;
+  int32 amount = 2;
+  string reason = 3;
+}
+
+message DeductTokensResponse {
+  bool success = 1;
+  string message = 2;
+  int32 new_balance = 3;
+}
+
+message GetLeaderboardRequest {
+  LeaderboardType type = 1;
+  int32 limit = 2;
+  int32 offset = 3;
+}
+
+message GetLeaderboardResponse {
+  repeated LeaderboardEntry entries = 1;
+  int32 total_count = 2;
+}
+
+enum LeaderboardType {
+  TOKENS = 0;
+  XP = 1;
+  GAMES_WON = 2;
+  TOTAL_WINNINGS = 3;
+}
+
+message UserProfile {
+  string id = 1;
+  string username = 2;
+  string nickname = 3;
+  string email = 4;
+  int32 tokens = 5;
+  int32 xp = 6;
+  bool is_active = 7;
+  google.protobuf.Timestamp created_at = 8;
+  google.protobuf.Timestamp updated_at = 9;
+}
+
+message UserStats {
+  string user_id = 1;
+  int32 games_played = 2;
+  int32 games_won = 3;
+  int32 total_winnings = 4;
+  int32 total_losses = 5;
+  string best_hand = 6;
+  double win_rate = 7;
+  google.protobuf.Timestamp created_at = 8;
+  google.protobuf.Timestamp updated_at = 9;
+}
+
+message LeaderboardEntry {
+  int32 rank = 1;
+  string user_id = 2;
+  string username = 3;
+  string nickname = 4;
+  int32 value = 5;
+  LeaderboardType type = 6;
+}

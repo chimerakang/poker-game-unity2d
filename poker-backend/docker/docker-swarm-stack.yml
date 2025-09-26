@@ -1,0 +1,344 @@
+version: '3.8'
+
+# Docker Swarm Stack Configuration for Horizontal Scaling
+# Deploy with: docker stack deploy -c docker-swarm-stack.yml poker-game
+
+services:
+  # Load Balancer (Nginx)
+  nginx:
+    image: nginx:alpine
+    ports:
+      - "80:80"
+      - "443:443"
+      - "7777:7777"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/ssl:/etc/nginx/ssl:ro
+    networks:
+      - poker-overlay
+    deploy:
+      replicas: 2
+      placement:
+        constraints:
+          - node.role == manager
+      update_config:
+        parallelism: 1
+        delay: 10s
+      restart_policy:
+        condition: on-failure
+        delay: 5s
+        max_attempts: 3
+
+  # API Gateway
+  api-gateway:
+    image: poker-game/api-gateway:latest
+    networks:
+      - poker-overlay
+    environment:
+      - ENVIRONMENT=production
+      - GATEWAY_PORT=8000
+    secrets:
+      - jwt_secret
+    deploy:
+      replicas: 3
+      placement:
+        constraints:
+          - node.role == worker
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 512M
+        reservations:
+          cpus: '0.5'
+          memory: 256M
+      update_config:
+        parallelism: 1
+        delay: 10s
+        order: start-first
+      restart_policy:
+        condition: on-failure
+        delay: 5s
+        max_attempts: 3
+
+  # Auth Service
+  auth-service:
+    image: poker-game/auth-service:latest
+    networks:
+      - poker-overlay
+    environment:
+      - ENVIRONMENT=production
+      - AUTH_SERVICE_PORT=8001
+    secrets:
+      - jwt_secret
+      - db_password
+      - redis_password
+    deploy:
+      replicas: 3
+      placement:
+        constraints:
+          - node.role == worker
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
+        reservations:
+          cpus: '0.25'
+          memory: 128M
+      update_config:
+        parallelism: 1
+        delay: 10s
+
+  # User Service
+  user-service:
+    image: poker-game/user-service:latest
+    networks:
+      - poker-overlay
+    environment:
+      - ENVIRONMENT=production
+      - USER_SERVICE_PORT=8002
+    secrets:
+      - db_password
+      - redis_password
+    deploy:
+      replicas: 2
+      placement:
+        constraints:
+          - node.role == worker
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
+        reservations:
+          cpus: '0.25'
+          memory: 128M
+
+  # Game Service (Most critical for real-time gameplay)
+  game-service:
+    image: poker-game/game-service:latest
+    networks:
+      - poker-overlay
+    environment:
+      - ENVIRONMENT=production
+      - GAME_SERVICE_PORT=8003
+    secrets:
+      - redis_password
+    deploy:
+      replicas: 5  # Higher replica count for game logic
+      placement:
+        constraints:
+          - node.role == worker
+        preferences:
+          - spread: node.labels.zone
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 512M
+        reservations:
+          cpus: '0.5'
+          memory: 256M
+      update_config:
+        parallelism: 2
+        delay: 30s  # Longer delay for game state consistency
+
+  # Table Service
+  table-service:
+    image: poker-game/table-service:latest
+    networks:
+      - poker-overlay
+    environment:
+      - ENVIRONMENT=production
+      - TABLE_SERVICE_PORT=8004
+    secrets:
+      - db_password
+      - redis_password
+    deploy:
+      replicas: 3
+      placement:
+        constraints:
+          - node.role == worker
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
+        reservations:
+          cpus: '0.25'
+          memory: 128M
+
+  # PostgreSQL Master
+  postgres-master:
+    image: postgres:15
+    networks:
+      - poker-overlay
+    environment:
+      POSTGRES_DB: poker_game
+      POSTGRES_USER: poker
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+      POSTGRES_REPLICATION_USER: replicator
+      POSTGRES_REPLICATION_PASSWORD_FILE: /run/secrets/db_replication_password
+    secrets:
+      - db_password
+      - db_replication_password
+    volumes:
+      - postgres_master_data:/var/lib/postgresql/data
+      - ./postgres/postgresql-master.conf:/etc/postgresql/postgresql.conf
+      - ../migrations:/docker-entrypoint-initdb.d
+    deploy:
+      replicas: 1
+      placement:
+        constraints:
+          - node.labels.postgres == master
+      resources:
+        limits:
+          cpus: '2.0'
+          memory: 2G
+        reservations:
+          cpus: '1.0'
+          memory: 1G
+
+  # PostgreSQL Read Replica
+  postgres-replica:
+    image: postgres:15
+    networks:
+      - poker-overlay
+    environment:
+      POSTGRES_DB: poker_game
+      POSTGRES_USER: poker
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+      POSTGRES_MASTER_SERVICE: postgres-master
+    secrets:
+      - db_password
+      - db_replication_password
+    volumes:
+      - postgres_replica_data:/var/lib/postgresql/data
+      - ./postgres/postgresql-replica.conf:/etc/postgresql/postgresql.conf
+    deploy:
+      replicas: 2
+      placement:
+        constraints:
+          - node.labels.postgres == replica
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 1G
+        reservations:
+          cpus: '0.5'
+          memory: 512M
+
+  # Redis Cluster
+  redis-master:
+    image: redis:7-alpine
+    command: redis-server /etc/redis/redis-master.conf
+    networks:
+      - poker-overlay
+    volumes:
+      - redis_master_data:/data
+      - ./redis/redis-master.conf:/etc/redis/redis-master.conf
+    secrets:
+      - redis_password
+    deploy:
+      replicas: 1
+      placement:
+        constraints:
+          - node.labels.redis == master
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 512M
+
+  redis-replica:
+    image: redis:7-alpine
+    command: redis-server /etc/redis/redis-replica.conf
+    networks:
+      - poker-overlay
+    volumes:
+      - redis_replica_data:/data
+      - ./redis/redis-replica.conf:/etc/redis/redis-replica.conf
+    secrets:
+      - redis_password
+    deploy:
+      replicas: 2
+      placement:
+        constraints:
+          - node.labels.redis == replica
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
+
+  # Monitoring Stack
+  prometheus:
+    image: prom/prometheus:latest
+    networks:
+      - poker-overlay
+    volumes:
+      - prometheus_data:/prometheus
+      - ./monitoring/prometheus-swarm.yml:/etc/prometheus/prometheus.yml
+    deploy:
+      replicas: 1
+      placement:
+        constraints:
+          - node.role == manager
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 1G
+
+  grafana:
+    image: grafana/grafana:latest
+    networks:
+      - poker-overlay
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD_FILE=/run/secrets/grafana_password
+    volumes:
+      - grafana_data:/var/lib/grafana
+    secrets:
+      - grafana_password
+    deploy:
+      replicas: 1
+      placement:
+        constraints:
+          - node.role == manager
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 512M
+
+networks:
+  poker-overlay:
+    driver: overlay
+    attachable: true
+    ipam:
+      config:
+        - subnet: 172.20.0.0/16
+
+volumes:
+  postgres_master_data:
+    driver: local
+  postgres_replica_data:
+    driver: local
+  redis_master_data:
+    driver: local
+  redis_replica_data:
+    driver: local
+  prometheus_data:
+    driver: local
+  grafana_data:
+    driver: local
+
+secrets:
+  jwt_secret:
+    file: ./secrets/jwt_secret.txt
+  db_password:
+    file: ./secrets/db_password.txt
+  db_replication_password:
+    file: ./secrets/db_replication_password.txt
+  redis_password:
+    file: ./secrets/redis_password.txt
+  grafana_password:
+    file: ./secrets/grafana_password.txt
+
+configs:
+  nginx_config:
+    file: ./nginx/nginx.conf
+  prometheus_config:
+    file: ./monitoring/prometheus-swarm.yml

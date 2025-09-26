@@ -1,0 +1,114 @@
+# Prometheus Configuration for Poker Game Monitoring
+
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  scrape_timeout: 10s
+
+rule_files:
+  - "rules/*.yml"
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets:
+          # - alertmanager:9093
+
+scrape_configs:
+  # Prometheus self-monitoring
+  - job_name: 'prometheus'
+    static_configs:
+      - targets: ['localhost:9090']
+    metrics_path: /metrics
+    scrape_interval: 30s
+
+  # API Gateway metrics
+  - job_name: 'api-gateway'
+    static_configs:
+      - targets: ['api-gateway:9100']
+    metrics_path: /metrics
+    scrape_interval: 15s
+    honor_labels: true
+    params:
+      format: ['prometheus']
+
+  # Auth Service metrics
+  - job_name: 'auth-service'
+    static_configs:
+      - targets: ['auth-service:9100']
+    metrics_path: /metrics
+    scrape_interval: 15s
+
+  # User Service metrics
+  - job_name: 'user-service'
+    static_configs:
+      - targets: ['user-service:9100']
+    metrics_path: /metrics
+    scrape_interval: 15s
+
+  # Game Service metrics
+  - job_name: 'game-service'
+    static_configs:
+      - targets: ['game-service:9100']
+    metrics_path: /metrics
+    scrape_interval: 10s  # More frequent for game metrics
+    honor_labels: true
+
+  # Table Service metrics
+  - job_name: 'table-service'
+    static_configs:
+      - targets: ['table-service:9100']
+    metrics_path: /metrics
+    scrape_interval: 15s
+
+  # PostgreSQL metrics
+  - job_name: 'postgres'
+    static_configs:
+      - targets: ['postgres:9187']
+    metrics_path: /metrics
+    scrape_interval: 30s
+
+  # Redis metrics
+  - job_name: 'redis'
+    static_configs:
+      - targets: ['redis:9121']
+    metrics_path: /metrics
+    scrape_interval: 30s
+
+  # Nginx metrics
+  - job_name: 'nginx'
+    static_configs:
+      - targets: ['nginx:9113']
+    metrics_path: /metrics
+    scrape_interval: 30s
+
+  # Node Exporter (system metrics)
+  - job_name: 'node-exporter'
+    static_configs:
+      - targets: ['node-exporter:9100']
+    metrics_path: /metrics
+    scrape_interval: 30s
+
+  # Custom application metrics
+  - job_name: 'poker-game-metrics'
+    static_configs:
+      - targets: ['api-gateway:8000']
+    metrics_path: /api/metrics
+    scrape_interval: 30s
+    params:
+      format: ['prometheus']
+    honor_labels: true
+
+# Remote write configuration (for external monitoring services)
+# remote_write:
+#   - url: "https://prometheus.example.com/api/v1/write"
+#     basic_auth:
+#       username: "username"
+#       password: "password"
+
+# Remote read configuration
+# remote_read:
+#   - url: "https://prometheus.example.com/api/v1/read"
+#     basic_auth:
+#       username: "username"
+#       password: "password"

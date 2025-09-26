@@ -1,0 +1,147 @@
+syntax = "proto3";
+
+package game.v1;
+
+option go_package = "poker-backend/api/proto/game";
+
+import "google/protobuf/timestamp.proto";
+import "google/protobuf/any.proto";
+
+service GameService {
+  rpc JoinTable(JoinTableRequest) returns (JoinTableResponse);
+  rpc LeaveTable(LeaveTableRequest) returns (LeaveTableResponse);
+  rpc MakeMove(MakeMoveRequest) returns (MakeMoveResponse);
+  rpc GetGameState(GetGameStateRequest) returns (GetGameStateResponse);
+  rpc StreamGameEvents(StreamGameEventsRequest) returns (stream GameEvent);
+}
+
+message JoinTableRequest {
+  string user_id = 1;
+  string table_id = 2;
+  int32 buy_in = 3;
+}
+
+message JoinTableResponse {
+  bool success = 1;
+  string message = 2;
+  GameState game_state = 3;
+}
+
+message LeaveTableRequest {
+  string user_id = 1;
+  string table_id = 2;
+}
+
+message LeaveTableResponse {
+  bool success = 1;
+  string message = 2;
+}
+
+message MakeMoveRequest {
+  string user_id = 1;
+  string table_id = 2;
+  MoveType move_type = 3;
+  int32 amount = 4;
+}
+
+message MakeMoveResponse {
+  bool success = 1;
+  string message = 2;
+  GameState game_state = 3;
+}
+
+message GetGameStateRequest {
+  string table_id = 1;
+  string user_id = 2;
+}
+
+message GetGameStateResponse {
+  GameState game_state = 1;
+}
+
+message StreamGameEventsRequest {
+  string user_id = 1;
+  string table_id = 2;
+}
+
+enum MoveType {
+  FOLD = 0;
+  CHECK = 1;
+  CALL = 2;
+  RAISE = 3;
+  ALL_IN = 4;
+}
+
+message GameState {
+  string table_id = 1;
+  repeated Player players = 2;
+  repeated Card community_cards = 3;
+  int32 pot = 4;
+  int32 current_bet = 5;
+  string current_player_id = 6;
+  GamePhase phase = 7;
+  int32 dealer_position = 8;
+  int32 small_blind_position = 9;
+  int32 big_blind_position = 10;
+  bool is_game_active = 11;
+}
+
+enum GamePhase {
+  WAITING = 0;
+  PRE_FLOP = 1;
+  FLOP = 2;
+  TURN = 3;
+  RIVER = 4;
+  SHOWDOWN = 5;
+}
+
+message Player {
+  string user_id = 1;
+  string nickname = 2;
+  repeated Card hand = 3;
+  int32 tokens_count = 4;
+  int32 current_bet = 5;
+  int32 seat_number = 6;
+  string last_move = 7;
+  bool is_active = 8;
+  bool has_folded = 9;
+  bool is_all_in = 10;
+}
+
+message Card {
+  CardSuit suit = 1;
+  CardValue value = 2;
+  int32 id = 3;
+}
+
+enum CardSuit {
+  CLUB = 0;
+  DIAMOND = 1;
+  HEART = 2;
+  SPADE = 3;
+}
+
+enum CardValue {
+  UNKNOWN_VALUE = 0;
+  TWO = 2;
+  THREE = 3;
+  FOUR = 4;
+  FIVE = 5;
+  SIX = 6;
+  SEVEN = 7;
+  EIGHT = 8;
+  NINE = 9;
+  TEN = 10;
+  JACK = 11;
+  QUEEN = 12;
+  KING = 13;
+  ACE = 14;
+}
+
+message GameEvent {
+  string type = 1;
+  google.protobuf.Any data = 2;
+  google.protobuf.Timestamp timestamp = 3;
+  string table_id = 4;
+  string player_id = 5;
+}
