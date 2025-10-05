@@ -413,11 +413,23 @@ public class Table : MonoBehaviour
         try
         {
             chipsContainer = chips.transform.Find("Chips").gameObject;
-            Destroy(chipsContainer);
+            if (chipsContainer != null)
+            {
+                Destroy(chipsContainer);
+                Debug.Log("Chips container destroyed successfully");
+            }
         }
-        catch(Exception e) { }
+        catch(Exception e)
+        {
+            // Log the error but continue execution - chips container might not exist
+            Debug.LogWarning($"Failed to delete chips container: {e.Message}");
+        }
+
         GameObject chipsText = chips.transform.Find("Bet/BetText").gameObject;
-        chipsText.GetComponent<TMP_Text>().enabled = false;
+        if (chipsText != null)
+        {
+            chipsText.GetComponent<TMP_Text>().enabled = false;
+        }
     }
     //Utworzenie GameObject pojedynczego �etonu i przypisanie mu sprite'a oraz pozycji
     void CreateChip(GameObject chipsContainer, Vector3 position, Sprite chipSprite)

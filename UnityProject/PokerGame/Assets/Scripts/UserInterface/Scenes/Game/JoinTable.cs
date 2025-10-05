@@ -179,9 +179,17 @@ public class JoinTable : MonoBehaviour
         try
         {
             tablesContainer = tables.transform.Find("TablesContainer(Clone)").gameObject;
-            Destroy(tablesContainer);
+            if (tablesContainer != null)
+            {
+                Destroy(tablesContainer);
+                Debug.Log("Tables container destroyed successfully");
+            }
         }
-        catch (Exception e) { }
+        catch (Exception e)
+        {
+            // Log the error but continue execution - tables container might not exist
+            Debug.LogWarning($"Failed to delete tables container: {e.Message}");
+        }
     }
 
     public void OnJoinButton()
