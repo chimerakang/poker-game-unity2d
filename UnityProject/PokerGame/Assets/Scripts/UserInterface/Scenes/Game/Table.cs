@@ -98,6 +98,10 @@ public class Table : MonoBehaviour
     // Nick zwyci�zcy gry, od serwera (wysy�a pod koniec gry)
     string winnerNick = null;
 
+    // Security: Track if game is in showdown phase (cards can be revealed)
+    // During normal gameplay, other players' cards should NOT be visible
+    private bool isShowdownPhase = false;
+
     // Zmienne od komunikacji z serwerem na kanale od zapyta� MENU
     bool gameStartedOnServer = false;
 
@@ -289,6 +293,9 @@ public class Table : MonoBehaviour
                             //MyGameManager.Instance.MainPlayer.Xp += 100;
                         }
                         this.displayWinnerPopup = true;
+                        // Security: Enable showdown phase - now it's safe to reveal all cards
+                        this.isShowdownPhase = true;
+                        Debug.Log("Showdown phase activated - cards can now be revealed");
                     }
                     else if(splitted[0] == "Status") // komunikaty o statusie gry (zacz�a si�, sko�czy�a)
                     {
@@ -298,9 +305,16 @@ public class Table : MonoBehaviour
                             this.isGameOn = true;
                             this.showStartGameButton = false;
                             this.resetScene = true;
+                            // Security: Reset showdown phase for new game - cards should be hidden
+                            this.isShowdownPhase = false;
+                            Debug.Log("New game started - showdown phase reset, cards hidden");
                         }
                         else if (splitted[1] == "Game ended")
+                        {
                             this.isGameOn = false;
+                            // Security: Game ended, reset showdown for next round
+                            this.isShowdownPhase = false;
+                        }
                     }
                     else if(splitted[0] == "Round")
                     {
@@ -766,7 +780,18 @@ public class Table : MonoBehaviour
             this.ShowPlayerOnTable(i, state.Nick);
             this.ChangePlayerBet(state.CurrentBet, i);
             this.ChangePlayerMoney(state.TokensCount, i);
-            this.ShowPlayerCards(i, state.Hand); // karty wsp�graczy
+
+            // Security: Only show opponent cards during showdown phase
+            // During normal gameplay, show card backs to prevent cheating
+            if (this.isShowdownPhase)
+            {
+                this.ShowPlayerCards(i, state.Hand); // Show actual cards in showdown
+            }
+            else
+            {
+                this.ShowPlayerCards(i, null); // Show card backs (null = backs)
+            }
+
             if (state.LastMove == "0")
                 this.GraphicPass(true, false, i);
             else
@@ -779,7 +804,18 @@ public class Table : MonoBehaviour
             this.ShowPlayerOnTable(i, state.Nick);
             this.ChangePlayerBet(state.CurrentBet, i);
             this.ChangePlayerMoney(state.TokensCount, i);
-            this.ShowPlayerCards(i, state.Hand); // karty wsp�graczy
+
+            // Security: Only show opponent cards during showdown phase
+            // During normal gameplay, show card backs to prevent cheating
+            if (this.isShowdownPhase)
+            {
+                this.ShowPlayerCards(i, state.Hand); // Show actual cards in showdown
+            }
+            else
+            {
+                this.ShowPlayerCards(i, null); // Show card backs (null = backs)
+            }
+
             if (state.LastMove == "0")
                 this.GraphicPass(true, false, i);
             else
