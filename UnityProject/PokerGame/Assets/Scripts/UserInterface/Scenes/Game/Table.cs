@@ -1110,8 +1110,24 @@ public class Table : MonoBehaviour
             this.betFieldText = null;
             return;
         }
+
+        // Validate input is a valid positive integer
+        if (!int.TryParse(inputBet, out int betAmount))
+        {
+            ShowPopup("Invalid bet amount. Please enter a valid number.");
+            this.betFieldText = null;
+            return;
+        }
+
+        if (betAmount <= 0)
+        {
+            ShowPopup("Bet amount must be greater than 0.");
+            this.betFieldText = null;
+            return;
+        }
+
         this.betFieldText = inputBet;
-        Debug.Log(this.betFieldText);
+        Debug.Log("Bet amount validated: " + this.betFieldText);
     }
 
     // Obs�uga przycisk�w z menu ruch�w,
@@ -1150,18 +1166,53 @@ public class Table : MonoBehaviour
             ShowMenu(false);
         }
     }
-    // TODO (cz. PGGP-106) doda� sprawdzanie, czy podali�my jaki� zak�ad w polu input 'Bid' i czy to liczba,
-    // bo aktualnie podajemy po prostu string
+    // Bet/Raise button with validation
     public void OnBidButton()
     {
         Debug.Log("Bid");
-        if (this.readyToSendMove)
+
+        if (!this.readyToSendMove)
+            return;
+
+        // Check if bet amount is provided
+        if (string.IsNullOrEmpty(this.betFieldText))
         {
-            NetworkStream gameStream = MyGameManager.Instance.gameServerConnection.stream;
-            NetworkHelper.WriteNetworkStream(gameStream, "2 " + this.betFieldText.ToString());
-            this.readyToSendMove = false;
-            ShowMenu(false);
+            ShowPopup("Please enter a bet amount.");
+            return;
         }
+
+        // Parse and validate bet amount
+        if (!int.TryParse(this.betFieldText, out int betAmount))
+        {
+            ShowPopup("Invalid bet amount. Please enter a valid number.");
+            return;
+        }
+
+        // Check player has enough chips
+        int playerChips = MyGameManager.Instance.MainPlayer.TokensCount;
+        if (betAmount > playerChips)
+        {
+            ShowPopup($"Insufficient chips. You have {playerChips} chips.");
+            return;
+        }
+
+        // Check if bet meets minimum requirement (current table bid)
+        int currentTableBid = this.gameTableState.CurrentBid;
+        int playerCurrentBet = MyGameManager.Instance.MainPlayer.CurrentBet;
+        int additionalBetNeeded = currentTableBid - playerCurrentBet;
+
+        if (betAmount < currentTableBid)
+        {
+            ShowPopup($"Minimum bet is {currentTableBid} (you need to add at least {additionalBetNeeded}).");
+            return;
+        }
+
+        // All validations passed, send bet to server
+        NetworkStream gameStream = MyGameManager.Instance.gameServerConnection.stream;
+        NetworkHelper.WriteNetworkStream(gameStream, "2 " + this.betFieldText);
+        this.readyToSendMove = false;
+        ShowMenu(false);
+        Debug.Log($"Bet sent to server: {betAmount}");
     }
 
     // Wysy�anie zapytania do serwera o rozpocz�cie gry
