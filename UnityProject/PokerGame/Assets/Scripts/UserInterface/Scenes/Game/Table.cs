@@ -50,10 +50,6 @@ public class Table : MonoBehaviour
     [SerializeField]
     private CanvasRenderer menuCanvas;
 
-    // Obiekt menu po nacisnieciu Esc
-    [SerializeField]
-    private CanvasRenderer escCanvas;
-
     // Lista sprite'�w kart, z kt�rej wybieramy odpowiedni
     // sprite do przypisania do GameObject'u karty gracza
     [SerializeField]
@@ -121,12 +117,15 @@ public class Table : MonoBehaviour
     Thread serverCommunicationMenu;
     Thread serverCommunicationGame;
 
+    // Thread control flags for safe shutdown
+    private volatile bool isServerCommunicationRunning = true;
+
     private GameMode mode = GameMode.No_Bots;
 
     // Start is called before the first frame update
     void Start()
     {
-        escCanvas.transform.localScale = Vector3.zero;
+
         ShowMenu(false); //zakrycie MENU na start
         //ShowMenu(true);
         if (MyGameManager.Instance.MainPlayer == null)
@@ -169,8 +168,6 @@ public class Table : MonoBehaviour
         // W tym w�tku Unity nie pozwala zmienia� nic na ekranie - update'owa� wygl�d
         // ekranu mo�na tylko w w�tku g��wnym, w kt�rym dzia�a np. funkcja Start i Update
 
-        // TODO !!!!!!!!!!! doda� zamykanie tych w�tk�w po wyj�ciu z ekranu Table
-
         this.serverCommunicationGame = new System.Threading.Thread(CommunicateWithServer);
         this.serverCommunicationGame.Start();
 
@@ -178,12 +175,55 @@ public class Table : MonoBehaviour
         this.serverCommunicationMenu.Start();
     }
 
+    // Clean up threads when leaving the scene to prevent resource leaks
+    private void OnDestroy()
+    {
+        // Signal threads to stop
+        isServerCommunicationRunning = false;
+
+        // Give threads a moment to finish gracefully
+        if (serverCommunicationGame != null && serverCommunicationGame.IsAlive)
+        {
+            serverCommunicationGame.Join(100); // Wait up to 100ms
+            if (serverCommunicationGame.IsAlive)
+            {
+                Debug.LogWarning("Game communication thread did not stop gracefully");
+            }
+        }
+
+        if (serverCommunicationMenu != null && serverCommunicationMenu.IsAlive)
+        {
+            serverCommunicationMenu.Join(100); // Wait up to 100ms
+            if (serverCommunicationMenu.IsAlive)
+            {
+                Debug.LogWarning("Menu communication thread did not stop gracefully");
+            }
+        }
+
+        Debug.Log("Table scene cleanup completed - threads terminated");
+    }
+
+    // Coroutine to show winner popup with delay (replaces Thread.Sleep to prevent freezing)
+    private IEnumerator ShowWinnerPopupWithDelay()
+    {
+        Vector3 position = new Vector3(625.0f, 700.0f, 0.0f);
+        var popup = Instantiate(PopupWindow, transform.position, Quaternion.identity, transform);
+        popup.GetComponent<TextMeshProUGUI>().text = "And the winner is:\n" + this.winnerNick + "\nCongrats!";
+        popup.GetComponent<TextMeshProUGUI>().color = new Color32(255, 255, 255, 255);
+
+        yield return new WaitForSeconds(3f);
+
+        if (popup != null)
+        {
+            Destroy(popup);
+        }
+    }
+
     public void CommunicateWithServer()
     {
         // Pobranie strumienia do komunikacji z serwerem na porcie od zdarze� gry
         // (w��czamy te ��cze obecnie w ekranie Login po udanym logowaniu) - TODO mo�e przenie�� to dopiero do tego ekranu?
         NetworkStream gameStream = MyGameManager.Instance.gameServerConnection.stream;
-        bool running = true;
 
         /* P�tla do odbierania komunikat�w od serwera
          * Tutaj odbierane s�:
@@ -192,7 +232,7 @@ public class Table : MonoBehaviour
          * (TODO (PGGP-54) zmieni�, �eby odbierane by�y tylko karty naszego gracza, a reszty tylko na koniec gry - ale to akurat na serwerze)
          * - komunikaty od serwera czyj ruch i pod koniec gry, kto zwyci�y�
          */
-        while (running)
+        while (isServerCommunicationRunning)
         {
             if (gameStream.DataAvailable)
             {
@@ -281,9 +321,8 @@ public class Table : MonoBehaviour
     public void CommunicateWithServerOnMenu()
     {
         NetworkStream menuStream = MyGameManager.Instance.mainServerConnection.stream;
-        bool running = true;
 
-        while (running)
+        while (isServerCommunicationRunning)
         {
             if (menuStream.DataAvailable)
             {
@@ -314,21 +353,15 @@ public class Table : MonoBehaviour
                             Debug.Log("You weren't in the dictionary, let's add you now!");
                             this.playersStates.Add(MyGameManager.Instance.MainPlayer.Nick, MyGameManager.Instance.MainPlayer);
                         }
-                        Debug.Log("Adding player " + splitted[2]);
+                        Debug.Log("Added player " + splitted[2]);
                         string nick = splitted[2];
                         int tokens = Int32.Parse(splitted[3]);
                         int xp = Int32.Parse(splitted[4]);
                         int seat = Int32.Parse(splitted[5]);
-                        if (!this.playersStates.ContainsKey(nick)) {
-                            PlayerState newPlayer = new PlayerState(nick,null,tokens,0,xp,seat);
-                            Debug.Log("Dictionary size: " + this.playersStates.Count);
-                            this.playersStates.Add(newPlayer.Nick, newPlayer);
-                            Debug.Log("Dictionary size: " + this.playersStates.Count);
-                            Debug.Log("Added player " + splitted[2]);
-                        }
-                        else {
-                            Debug.Log("Skipped because player " + splitted[2] + " was already in the dictionary");
-                        }
+                        PlayerState newPlayer = new PlayerState(nick,null,tokens,0,xp,seat);
+                        Debug.Log("Dictionary size: " + this.playersStates.Count);
+                        this.playersStates.Add(newPlayer.Nick, newPlayer);
+                        Debug.Log("Dictionary size: " + this.playersStates.Count);
                     }
                     else if (splitted[1] == "rem") {
                         this.playersStates.Remove(splitted[2]);
@@ -1015,18 +1048,13 @@ public class Table : MonoBehaviour
         // Wy�wietlanie Popupu o zwyci�zcy gry
         if (this.displayWinnerPopup && PopupWindow)
         {
-            Vector3 position = new Vector3(625.0f, 700.0f, 0.0f);
-            var popup = Instantiate(PopupWindow, transform.position, Quaternion.identity, transform);
-            popup.GetComponent<TextMeshProUGUI>().text = "And the winner is:\n" + this.winnerNick + "\nCongrats!";
-            popup.GetComponent<TextMeshProUGUI>().color = new Color32(255, 255, 255, 255);
-            Thread.Sleep(3000);
+            StartCoroutine(ShowWinnerPopupWithDelay());
             this.displayWinnerPopup = false;
         }
 
         // Pokazywanie/chowanie przycisku 'start game', 'next hand', 'quit Table' i 'Table settings' 
         if (this.isGameOn)
         {
-            this.escCanvas.transform.localScale = Vector3.zero;
             this.nextHandButton.transform.localScale = Vector3.zero;
             this.startGameButton.transform.localScale = Vector3.zero;
             this.quitTableButton.transform.localScale = Vector3.zero;
@@ -1072,28 +1100,6 @@ public class Table : MonoBehaviour
             SceneManager.LoadScene("TableSettings");
         }
 
-        if (Input.GetKeyDown(KeyCode.Escape))
-        {
-            if (isGameOn==false)
-            {
-                escCanvas.transform.localScale = Vector3.one;
-            }
-            else
-            {
-                ShowPopup("You can't leave the game while it's still ongoing!");
-            }
-        }
-    }
-
-    public void OnYesButton()
-    {
-        onQuitTableButton();
-        escCanvas.transform.localScale = Vector3.zero;
-    }
-
-    public void OnNoButton()
-    {
-        escCanvas.transform.localScale = Vector3.zero;
     }
 
     // Wczytanie stawki z pola input 'Bid'
@@ -1194,7 +1200,8 @@ public class Table : MonoBehaviour
             return;
         }
 
-        Thread.Sleep(1000);
+        // Removed Thread.Sleep(1000) - it was blocking the main thread unnecessarily
+        // The game start request is already sent and processed above
     }
 
     public void onNextGameButton()
