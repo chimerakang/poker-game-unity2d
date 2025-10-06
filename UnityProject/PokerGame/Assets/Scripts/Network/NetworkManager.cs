@@ -92,6 +92,9 @@ public class NetworkManager : MonoBehaviour
             gameThread = new Thread(GameCommunicationLoop);
             gameThread.Start();
             Debug.Log("NetworkManager: Game communication thread started");
+
+            // Start heartbeat mechanism
+            reconnectionManager?.StartHeartbeat();
         }
     }
 
@@ -391,6 +394,11 @@ public class NetworkManager : MonoBehaviour
                 OnInfoMessageReceived?.Invoke(parts[1]);
                 break;
 
+            case "HEARTBEAT_PONG":
+                // Notify ReconnectionManager that heartbeat response received
+                reconnectionManager?.OnHeartbeatReceived();
+                break;
+
             default:
                 Debug.LogWarning($"NetworkManager: Unknown game message type: {messageType}");
                 break;
@@ -439,6 +447,9 @@ public class NetworkManager : MonoBehaviour
     {
         Debug.Log("NetworkManager: Reconnection successful, resuming communication");
         isReconnecting = false;
+
+        // Restart heartbeat after successful reconnection
+        reconnectionManager?.StartHeartbeat();
     }
 
     /// <summary>

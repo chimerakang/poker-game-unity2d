@@ -14,6 +14,7 @@ public class ReconnectionManager : MonoBehaviour
     public event Action<int> OnReconnectionAttempt; // attempt number
     public event Action OnReconnectionSuccess;
     public event Action OnReconnectionFailed;
+    public event Action OnHeartbeatTimeout;
 
     // Configuration
     [SerializeField, Tooltip("Maximum number of reconnection attempts")]
@@ -28,10 +29,21 @@ public class ReconnectionManager : MonoBehaviour
     [SerializeField, Tooltip("Multiplier for exponential backoff")]
     private float backoffMultiplier = 2f;
 
+    [SerializeField, Tooltip("Heartbeat interval - send PING every N seconds")]
+    private float heartbeatInterval = 5f;
+
+    [SerializeField, Tooltip("Heartbeat timeout - disconnect if no PONG within N seconds")]
+    private float heartbeatTimeout = 15f;
+
+    [SerializeField, Tooltip("Enable heartbeat mechanism")]
+    private bool enableHeartbeat = true;
+
     // State
     private bool isReconnecting = false;
     private int currentAttempt = 0;
     private Coroutine reconnectionCoroutine;
+    private Coroutine heartbeatCoroutine;
+    private float lastHeartbeatTime = 0f;
 
     // Properties
     public bool IsReconnecting => isReconnecting;
@@ -240,8 +252,100 @@ public class ReconnectionManager : MonoBehaviour
         Debug.Log("ReconnectionManager: Reconnection complete, game state restored");
     }
 
+    /// <summary>
+    /// Start heartbeat mechanism to detect connection issues proactively.
+    /// Sends PING every heartbeatInterval seconds, expects PONG response.
+    /// </summary>
+    public void StartHeartbeat()
+    {
+        if (!enableHeartbeat)
+        {
+            Debug.Log("ReconnectionManager: Heartbeat disabled in configuration");
+            return;
+        }
+
+        StopHeartbeat(); // Stop any existing heartbeat
+
+        lastHeartbeatTime = Time.time;
+        heartbeatCoroutine = StartCoroutine(HeartbeatCoroutine());
+        Debug.Log($"ReconnectionManager: Heartbeat started (interval: {heartbeatInterval}s, timeout: {heartbeatTimeout}s)");
+    }
+
+    /// <summary>
+    /// Stop heartbeat mechanism.
+    /// </summary>
+    public void StopHeartbeat()
+    {
+        if (heartbeatCoroutine != null)
+        {
+            StopCoroutine(heartbeatCoroutine);
+            heartbeatCoroutine = null;
+            Debug.Log("ReconnectionManager: Heartbeat stopped");
+        }
+    }
+
+    /// <summary>
+    /// Called when PONG response received from server.
+    /// Resets the heartbeat timeout timer.
+    /// </summary>
+    public void OnHeartbeatReceived()
+    {
+        lastHeartbeatTime = Time.time;
+        Debug.Log("ReconnectionManager: Heartbeat PONG received");
+    }
+
+    /// <summary>
+    /// Coroutine that sends periodic PING and checks for timeout.
+    /// </summary>
+    private IEnumerator HeartbeatCoroutine()
+    {
+        while (true)
+        {
+            // Send PING to server
+            SendHeartbeatPing();
+
+            // Wait for interval
+            yield return new WaitForSeconds(heartbeatInterval);
+
+            // Check if heartbeat timed out
+            float timeSinceLastHeartbeat = Time.time - lastHeartbeatTime;
+            if (timeSinceLastHeartbeat > heartbeatTimeout)
+            {
+                Debug.LogWarning($"ReconnectionManager: Heartbeat timeout ({timeSinceLastHeartbeat:F1}s > {heartbeatTimeout}s)");
+                OnHeartbeatTimeout?.Invoke();
+
+                // Trigger reconnection
+                StartReconnection();
+                yield break; // Exit heartbeat coroutine
+            }
+        }
+    }
+
+    /// <summary>
+    /// Send HEARTBEAT_PING message to game server.
+    /// </summary>
+    private void SendHeartbeatPing()
+    {
+        try
+        {
+            if (MyGameManager.Instance?.gameServerConnection?.GetStream() != null)
+            {
+                NetworkStream stream = MyGameManager.Instance.gameServerConnection.GetStream();
+                NetworkHelper.WriteNetworkStream(stream, "HEARTBEAT_PING");
+                Debug.Log("ReconnectionManager: Sent HEARTBEAT_PING");
+            }
+        }
+        catch (Exception e)
+        {
+            Debug.LogError($"ReconnectionManager: Failed to send heartbeat - {e.Message}");
+            // Heartbeat failure indicates connection problem
+            StartReconnection();
+        }
+    }
+
     private void OnDestroy()
     {
         StopReconnection();
+        StopHeartbeat();
     }
 }
