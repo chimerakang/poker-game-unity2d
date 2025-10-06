@@ -1,0 +1,123 @@
+# GitHub Action: AI Code Review using Gemini API
+
+name: AI Code Review
+
+on:
+  pull_request:
+    branches:
+      - main # Or your primary branch
+
+# Grant permissions for the workflow to read content and write pull request comments
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    steps:
+      # Step 1: Check out the repository so the workflow can access it
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+        with:
+          # Fetch all history so we can diff against the base branch
+          fetch-depth: 0
+
+      # Step 2: Get the diff of the pull request
+      - name: Get PR Diff
+        id: get_diff
+        run: |
+          # Diff the head of the PR against the base branch
+          DIFF=$(git diff ${{ github.event.pull_request.base.sha }} ${{ github.event.pull_request.head.sha }})
+          
+          # Use a delimiter for multi-line output in GitHub Actions
+          {
+            echo "diff<<EOF"
+            echo "$DIFF"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      # Step 3: Prepare the prompt for the AI model
+      - name: Prepare AI Prompt
+        id: prepare_prompt
+        run: |
+          # The core review instructions for the AI, including project-specific rules
+          REVIEW_INSTRUCTIONS='''
+          You are an expert AI code reviewer. Your task is to analyze the following code changes and provide feedback.
+
+          **General Review Guidelines:**
+          Please check for:
+          1.  Potential bugs or logic errors.
+          2.  Performance issues or inefficiencies.
+          3.  Security vulnerabilities (e.g., injection, XSS).
+          4.  Code style and readability. Complex logic should be commented.
+
+          **Project-Specific Rules:**
+
+          **For Go code (`.go` files):**
+          - **Error Handling:** All functions returning an error must have the error checked. Do not use blank identifiers (`_`) to discard errors.
+          - **Concurrency:** Check for potential race conditions.
+          - **Testing:** New public functions should ideally be covered by unit tests.
+
+          **For Vue/TypeScript code (`.vue`, `.ts` files):**
+          - **State Management:** Shared state must be managed through Pinia stores.
+          - **Typing:** Avoid using the `any` type. All props and function parameters must have explicit types.
+          - **Component Props:** All component props must include a type definition.
+
+          **Feedback Format:**
+          Provide your feedback in a clear, concise, and constructive manner.
+          If there are no issues, simply respond with "No significant issues found."
+          '''
+
+          # Escape the diff content for JSON
+          DIFF_CONTENT="${{ steps.get_diff.outputs.diff }}"
+          JSON_SAFE_DIFF=$(echo "$DIFF_CONTENT" | awk 'NR>1{print PREV} {PREV=$0}' ORS='\n' | sed 's/"/\"/g')
+
+          # Create the JSON payload for the Gemini API
+          JSON_PAYLOAD=$(printf '{ 
+            "contents": [{
+              "parts": [{"text": "%s\n\nHere are the code changes to review:\n\n```diff\n%s\n```"}]
+            }]
+          }' "$REVIEW_INSTRUCTIONS" "$JSON_SAFE_DIFF")
+
+          # Use a delimiter for multi-line output
+          {
+            echo "payload<<EOF"
+            echo "$JSON_PAYLOAD"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      # Step 4: Call the Gemini API for review
+      - name: Call Gemini API
+        id: call_api
+        run: |
+          API_URL="https://generativelanguage.googleapis.com/v1beta/models/gemini-pro:generateContent?key=${{ secrets.GEMINI_API_KEY }}"
+          JSON_PAYLOAD='''${{ steps.prepare_prompt.outputs.payload }}'''
+
+          # Make the API call and extract the AI's response text
+          # The response is parsed to get the actual content text
+          AI_RESPONSE=$(curl -s -H "Content-Type: application/json" -X POST -d "$JSON_PAYLOAD" "$API_URL" | jq -r '.candidates[0].content.parts[0].text')
+
+          # If the response is empty or null, provide a default message
+          if [ -z "$AI_RESPONSE" ] || [ "$AI_RESPONSE" == "null" ]; then
+            AI_RESPONSE="AI review could not be completed."
+          fi
+
+          # Use a delimiter for multi-line output
+          {
+            echo "response<<EOF"
+            echo "$AI_RESPONSE"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      # Step 5: Post the AI's review as a comment on the Pull Request
+      - name: Post Review Comment
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          AI_COMMENT: |
+            ### 🤖 AI Code Review
+
+            ${{ steps.call_api.outputs.response }}
+        run: |
+          gh pr comment $PR_NUMBER --body "$AI_COMMENT"

@@ -1,0 +1,79 @@
+name: Code Quality Check
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main, develop ]
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+
+    strategy:
+      matrix:
+        node-version: [18.x, 20.x]
+
+    steps:
+    - uses: actions/checkout@v3
+
+    - name: Use Node.js ${{ matrix.node-version }}
+      uses: actions/setup-node@v3
+      with:
+        node-version: ${{ matrix.node-version }}
+
+    - name: Cache dependencies
+      uses: actions/cache@v3
+      with:
+        path: ~/.npm
+        key: ${{ runner.os }}-node-${{ hashFiles('**/package-lock.json') }}
+        restore-keys: |
+          ${{ runner.os }}-node-
+
+    - name: Install dependencies (Admin Portal)
+      working-directory: ./admin-portal
+      run: npm ci
+
+    - name: Run ESLint
+      working-directory: ./admin-portal
+      run: |
+        echo "Checking JavaScript files..."
+        npm run lint
+
+    - name: Check HTML files
+      working-directory: ./admin-portal
+      run: |
+        echo "Checking HTML files..."
+        npm run lint:html
+
+    - name: Run full quality check
+      working-directory: ./admin-portal
+      run: |
+        chmod +x check-code-quality.sh
+        ./check-code-quality.sh
+
+    - name: Upload ESLint report
+      if: failure()
+      uses: actions/upload-artifact@v3
+      with:
+        name: eslint-report
+        path: admin-portal/eslint-report.html
+
+  go-lint:
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v3
+
+    - name: Set up Go
+      uses: actions/setup-go@v4
+      with:
+        go-version: '1.21'
+
+    - name: Install golangci-lint
+      run: |
+        curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/master/install.sh | sh -s -- -b $(go env GOPATH)/bin v1.55.2
+
+    - name: Run golangci-lint
+      working-directory: ./server
+      run: golangci-lint run --timeout=5m

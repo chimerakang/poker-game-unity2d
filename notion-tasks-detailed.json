@@ -1,0 +1,503 @@
+{
+  "project_id": "b330500a4fa54263951300d4cd89f706",
+  "project_name": "Poker Game Unity 2D",
+  "tasks": [
+    {
+      "id": "task-1-1",
+      "name": "執行緒管理改善",
+      "status": "未開始",
+      "priority": "高",
+      "tags": ["Bug", "重構"],
+      "phase": "階段一：程式碼品質改善",
+      "estimate": "4-6小時",
+      "description": "目前在 Table.cs 中建立的兩個執行緒（serverCommunicationMenu 和 serverCommunicationGame）在離開場景時沒有正確關閉，可能導致資源洩漏和不可預期的行為。",
+      "location": "UnityProject/PokerGame/Assets/Scripts/UserInterface/Scenes/Game/Table.cs:168-174",
+      "todo_items": [
+        "在 OnDestroy() 或適當的清理方法中加入執行緒終止邏輯",
+        "實作安全的執行緒終止機制（使用 CancellationToken 或類似機制）",
+        "確保網路連線在執行緒終止前正確關閉",
+        "測試場景切換時的資源清理",
+        "處理執行緒異常情況"
+      ],
+      "acceptance_criteria": [
+        "離開 Table 場景時，所有執行緒正確終止",
+        "沒有資源洩漏警告",
+        "場景切換流暢，無延遲或凍結"
+      ],
+      "related_todo": "相關 TODO 註解在 168 行"
+    },
+    {
+      "id": "task-1-2",
+      "name": "卡片資訊安全性改善 (PGGP-54)",
+      "status": "未開始",
+      "priority": "高",
+      "tags": ["安全性", "重構"],
+      "phase": "階段一：程式碼品質改善",
+      "estimate": "6-8小時",
+      "description": "目前客戶端會接收所有玩家的卡片資訊，這是安全性漏洞。應該只接收當前玩家的卡片，其他玩家的卡片只在遊戲結束時顯示。",
+      "location": "UnityProject/PokerGame/Assets/Scripts/UserInterface/Scenes/Game/Table.cs:188",
+      "todo_items": [
+        "伺服器端修改（需要後端協作）：修改伺服器邏輯，只發送當前玩家的卡片資訊",
+        "伺服器端修改：在遊戲結束時才發送所有玩家的卡片",
+        "客戶端修改：修改 Table.cs 中的 CommunicateWithServer() 方法",
+        "客戶端修改：更新卡片顯示邏輯，區分遊戲進行中和遊戲結束",
+        "客戶端修改：修改 ShowPlayerCards() 方法，只在適當時機顯示卡片",
+        "測試：確保遊戲進行中只能看到自己的卡片",
+        "測試：確保遊戲結束時可以看到所有玩家的卡片",
+        "測試：網路封包檢查，確認不會傳送不必要的卡片資訊"
+      ],
+      "acceptance_criteria": [
+        "遊戲進行中，玩家只能看到自己的卡片",
+        "遊戲結束時，可以看到所有玩家的卡片",
+        "網路封包中不包含其他玩家的卡片資訊"
+      ]
+    },
+    {
+      "id": "task-1-3",
+      "name": "投注金額驗證 (PGGP-106)",
+      "status": "未開始",
+      "priority": "中",
+      "tags": ["Bug", "輸入驗證"],
+      "phase": "階段一：程式碼品質改善",
+      "estimate": "3-4小時",
+      "description": "目前 OnBidButton() 方法直接使用字串作為投注金額，沒有進行驗證，可能導致錯誤或安全問題。",
+      "location": "UnityProject/PokerGame/Assets/Scripts/UserInterface/Scenes/Game/Table.cs:1116-1126",
+      "todo_items": [
+        "在 ReadInputBet() 方法中加入輸入驗證",
+        "檢查輸入是否為有效數字",
+        "檢查投注金額是否在合理範圍內（最小/最大投注額）",
+        "檢查玩家是否有足夠的籌碼",
+        "加入錯誤提示訊息（使用 ShowPopup()）",
+        "在 UI 上顯示投注限制資訊"
+      ],
+      "validation_rules": [
+        "必須是正整數",
+        "不能超過玩家擁有的籌碼",
+        "不能低於最小投注額",
+        "不能高於桌面設定的最大投注額"
+      ],
+      "acceptance_criteria": [
+        "無效輸入會顯示清楚的錯誤訊息",
+        "無法送出無效的投注",
+        "UI 顯示當前的投注限制"
+      ]
+    },
+    {
+      "id": "task-1-4",
+      "name": "GUIManager ESC 鍵行為改善",
+      "status": "未開始",
+      "priority": "中",
+      "tags": ["UI/UX", "改善"],
+      "phase": "階段一：程式碼品質改善",
+      "estimate": "2-3小時",
+      "description": "目前 GUIManager.cs 中的 ESC 鍵直接退出應用程式，應該根據不同場景有不同的行為（例如：返回上一層選單）。",
+      "location": "UnityProject/PokerGame/Assets/Scripts/Managers/GUIManager.cs:24-33",
+      "todo_items": [
+        "實作場景堆疊（Scene Stack）或場景管理器",
+        "在遊戲場景中：ESC 鍵顯示暫停選單",
+        "在選單場景中：ESC 鍵返回上一層選單",
+        "在主選單中：ESC 鍵顯示確認退出對話框",
+        "加入確認對話框避免誤觸",
+        "測試所有場景的 ESC 鍵行為"
+      ],
+      "acceptance_criteria": [
+        "ESC 鍵在不同場景有適當的行為",
+        "不會意外退出遊戲",
+        "提供清楚的退出確認"
+      ]
+    },
+    {
+      "id": "task-2-1",
+      "name": "回合資訊顯示完善 (PGGP-44)",
+      "status": "未開始",
+      "priority": "低",
+      "tags": ["功能", "UI"],
+      "phase": "階段二：功能完善",
+      "estimate": "2-3小時",
+      "description": "雖然已經實作了回合資訊的接收和顯示（UpdateRoundInfo()），但可以進一步改善顯示效果。",
+      "location": "UnityProject/PokerGame/Assets/Scripts/UserInterface/Scenes/Game/Table.cs:203, 208",
+      "todo_items": [
+        "改善回合資訊的視覺呈現",
+        "加入回合轉換動畫",
+        "顯示每回合的底池金額",
+        "加入音效提示"
+      ],
+      "acceptance_criteria": [
+        "回合資訊清楚易讀",
+        "轉換流暢，有視覺回饋"
+      ]
+    },
+    {
+      "id": "task-2-2",
+      "name": "Info 訊息系統實作 (PGGP-44)",
+      "status": "未開始",
+      "priority": "中",
+      "tags": ["功能", "UI"],
+      "phase": "階段二：功能完善",
+      "estimate": "4-5小時",
+      "description": "實作接收和顯示伺服器發送的一般資訊訊息。",
+      "location": "UnityProject/PokerGame/Assets/Scripts/UserInterface/Scenes/Game/Table.cs:208",
+      "todo_items": [
+        "在 CommunicateWithServer() 中加入 Info 訊息類型的處理",
+        "設計訊息顯示 UI（可能是通知系統）",
+        "實作訊息佇列（避免訊息重疊）",
+        "加入訊息優先級系統",
+        "加入訊息歷史記錄功能"
+      ],
+      "acceptance_criteria": [
+        "能正確接收並顯示 Info 訊息",
+        "訊息不會互相覆蓋",
+        "玩家可以查看歷史訊息"
+      ]
+    },
+    {
+      "id": "task-2-3",
+      "name": "網路通訊重構",
+      "status": "未開始",
+      "priority": "中",
+      "tags": ["重構", "架構"],
+      "phase": "階段二：功能完善",
+      "estimate": "8-10小時",
+      "description": "將網路通訊邏輯從 Table.cs 中抽離，建立獨立的網路管理類別。",
+      "location": "UnityProject/PokerGame/Assets/Scripts/UserInterface/Scenes/Game/Table.cs",
+      "current_problems": [
+        "Table.cs 超過 1200 行，職責過多",
+        "網路邏輯與 UI 邏輯混在一起",
+        "難以測試和維護"
+      ],
+      "todo_items": [
+        "建立 NetworkManager.cs 單例類別",
+        "將 CommunicateWithServer() 和 CommunicateWithServerOnMenu() 移至 NetworkManager",
+        "實作事件系統，讓 UI 訂閱網路事件",
+        "重構訊息解析邏輯，使用策略模式或命令模式",
+        "加入網路狀態管理（連線、斷線、重連）",
+        "更新 Table.cs 使用新的 NetworkManager"
+      ],
+      "acceptance_criteria": [
+        "網路邏輯與 UI 邏輯分離",
+        "程式碼更容易測試和維護",
+        "功能保持不變"
+      ]
+    },
+    {
+      "id": "task-3-1",
+      "name": "單元測試建立",
+      "status": "未開始",
+      "priority": "中",
+      "tags": ["測試"],
+      "phase": "階段三：測試與文檔",
+      "estimate": "10-12小時",
+      "description": "為核心類別建立單元測試，確保程式碼品質。",
+      "test_classes": [
+        "Card.cs - 卡片類別",
+        "CardsHelper.cs - 卡片輔助方法",
+        "GameTableState.cs - 遊戲桌面狀態",
+        "PlayerState.cs - 玩家狀態",
+        "NetworkHelper.cs - 網路輔助方法"
+      ],
+      "todo_items": [
+        "設定 Unity Test Framework",
+        "為每個類別編寫單元測試",
+        "測試涵蓋率達到 70% 以上",
+        "設定 CI/CD 自動執行測試"
+      ],
+      "acceptance_criteria": [
+        "所有測試通過",
+        "測試涵蓋率達標",
+        "測試可在 CI/CD 中自動執行"
+      ]
+    },
+    {
+      "id": "task-3-2",
+      "name": "整合測試建立",
+      "status": "未開始",
+      "priority": "中",
+      "tags": ["測試"],
+      "phase": "階段三：測試與文檔",
+      "estimate": "8-10小時",
+      "description": "建立端對端的整合測試。",
+      "test_scenarios": [
+        "玩家加入/離開桌子",
+        "遊戲開始流程",
+        "完整的遊戲回合",
+        "網路斷線重連",
+        "多玩家互動"
+      ],
+      "todo_items": [
+        "設定測試伺服器環境",
+        "建立模擬玩家（Bot）",
+        "編寫整合測試腳本",
+        "測試異常情況處理"
+      ],
+      "acceptance_criteria": [
+        "所有關鍵流程有測試覆蓋",
+        "異常情況正確處理",
+        "測試穩定可重複執行"
+      ]
+    },
+    {
+      "id": "task-3-3",
+      "name": "程式碼文檔完善",
+      "status": "未開始",
+      "priority": "低",
+      "tags": ["文檔"],
+      "phase": "階段三：測試與文檔",
+      "estimate": "6-8小時",
+      "description": "完善專案文檔，幫助新開發者快速上手。",
+      "todo_items": [
+        "為所有公開方法加入 XML 文檔註解",
+        "更新 README.md",
+        "建立架構文檔",
+        "建立 API 文檔",
+        "建立開發者指南",
+        "將波蘭文註解翻譯為英文或中文"
+      ],
+      "documentation_content": [
+        "專案結構說明",
+        "網路協議文檔",
+        "場景流程圖",
+        "類別關係圖",
+        "開發環境設定指南"
+      ],
+      "acceptance_criteria": [
+        "文檔完整清楚",
+        "新開發者可以根據文檔快速上手"
+      ]
+    },
+    {
+      "id": "task-4-1",
+      "name": "記憶體使用優化",
+      "status": "未開始",
+      "priority": "中",
+      "tags": ["效能"],
+      "phase": "階段四：效能優化",
+      "estimate": "6-8小時",
+      "description": "優化遊戲記憶體使用，減少 GC 壓力。",
+      "check_items": [
+        "GameObject 的建立與銷毀（使用物件池）",
+        "Sprite 載入與快取",
+        "字串操作優化（避免過多的字串拼接）",
+        "集合類別的使用（Dictionary, List 的容量預分配）"
+      ],
+      "todo_items": [
+        "使用 Unity Profiler 分析記憶體使用",
+        "實作物件池系統（特別是籌碼和卡片 GameObject）",
+        "優化 Sprite 管理",
+        "減少 GC 壓力"
+      ],
+      "acceptance_criteria": [
+        "記憶體使用減少 20% 以上",
+        "GC 頻率降低",
+        "沒有記憶體洩漏"
+      ]
+    },
+    {
+      "id": "task-4-2",
+      "name": "UI 效能優化",
+      "status": "未開始",
+      "priority": "低",
+      "tags": ["效能", "UI"],
+      "phase": "階段四：效能優化",
+      "estimate": "4-6小時",
+      "description": "優化 UI 渲染效能。",
+      "todo_items": [
+        "減少 Update() 中的操作",
+        "使用事件驅動代替輪詢",
+        "優化 Canvas 設定",
+        "減少不必要的 UI 重繪"
+      ],
+      "acceptance_criteria": [
+        "UI 更新流暢，FPS 穩定",
+        "CPU 使用率降低"
+      ]
+    },
+    {
+      "id": "task-4-3",
+      "name": "網路通訊優化",
+      "status": "未開始",
+      "priority": "中",
+      "tags": ["效能", "網路"],
+      "phase": "階段四：效能優化",
+      "estimate": "6-8小時",
+      "description": "優化網路通訊效能。",
+      "todo_items": [
+        "實作訊息壓縮",
+        "減少不必要的網路傳輸",
+        "實作斷線重連機制",
+        "加入網路延遲補償",
+        "優化訊息解析效率"
+      ],
+      "acceptance_criteria": [
+        "網路流量減少",
+        "斷線可自動重連",
+        "網路延遲對遊戲體驗影響降低"
+      ]
+    },
+    {
+      "id": "task-5-1",
+      "name": "音效系統完善",
+      "status": "未開始",
+      "priority": "低",
+      "tags": ["UI/UX", "音效"],
+      "phase": "階段五：使用者體驗",
+      "estimate": "4-5小時",
+      "description": "完善遊戲音效系統。",
+      "todo_items": [
+        "加入更多遊戲音效（發牌、下注、勝利等）",
+        "實作音效音量控制",
+        "加入背景音樂切換功能",
+        "優化音效載入和播放"
+      ],
+      "acceptance_criteria": [
+        "遊戲有完整的音效回饋",
+        "玩家可以控制音量",
+        "音效不會造成效能問題"
+      ]
+    },
+    {
+      "id": "task-5-2",
+      "name": "動畫系統加入",
+      "status": "未開始",
+      "priority": "低",
+      "tags": ["UI/UX", "動畫"],
+      "phase": "階段五：使用者體驗",
+      "estimate": "10-12小時",
+      "description": "為遊戲加入動畫效果，提升視覺體驗。",
+      "todo_items": [
+        "卡片發牌動畫",
+        "籌碼移動動畫",
+        "按鈕點擊回饋動畫",
+        "場景轉換動畫",
+        "勝利特效"
+      ],
+      "acceptance_criteria": [
+        "遊戲有流暢的動畫效果",
+        "動畫提升遊戲體驗",
+        "不影響遊戲效能"
+      ]
+    },
+    {
+      "id": "task-5-3",
+      "name": "多語言支援",
+      "status": "未開始",
+      "priority": "低",
+      "tags": ["國際化"],
+      "phase": "階段五：使用者體驗",
+      "estimate": "8-10小時",
+      "description": "實作多語言支援，擴大玩家群。",
+      "todo_items": [
+        "實作本地化系統",
+        "將所有 UI 文字外部化",
+        "支援英文、中文、波蘭文",
+        "加入語言切換功能",
+        "測試不同語言的 UI 佈局"
+      ],
+      "acceptance_criteria": [
+        "支援至少 3 種語言",
+        "語言切換流暢",
+        "不同語言的 UI 顯示正確"
+      ]
+    },
+    {
+      "id": "bug-1",
+      "name": "Bug修復: 場景切換時的執行緒問題",
+      "status": "未開始",
+      "priority": "緊急",
+      "tags": ["Bug"],
+      "phase": "緊急修復",
+      "description": "與任務 1.1 相同 - 執行緒管理改善",
+      "reference": "task-1-1"
+    },
+    {
+      "id": "bug-2",
+      "name": "Bug修復: 投注輸入驗證缺失",
+      "status": "未開始",
+      "priority": "高",
+      "tags": ["Bug"],
+      "phase": "緊急修復",
+      "description": "與任務 1.3 相同 - 投注金額驗證",
+      "reference": "task-1-3"
+    },
+    {
+      "id": "bug-3",
+      "name": "Bug修復: Winner Popup 使用 Thread.Sleep",
+      "status": "未開始",
+      "priority": "高",
+      "tags": ["Bug"],
+      "phase": "緊急修復",
+      "location": "Table.cs:1012",
+      "description": "在主執行緒使用 Thread.Sleep(3000) 會造成遊戲凍結",
+      "solution": "使用 Coroutine 或 async/await",
+      "acceptance_criteria": [
+        "遊戲顯示勝利訊息時不會凍結"
+      ]
+    },
+    {
+      "id": "bug-4",
+      "name": "Bug修復: 異常處理不當",
+      "status": "未開始",
+      "priority": "中",
+      "tags": ["Bug"],
+      "phase": "緊急修復",
+      "location": "Table.cs:370-375",
+      "description": "空的 catch 區塊會隱藏錯誤",
+      "solution": "加入適當的異常處理和日誌",
+      "acceptance_criteria": [
+        "所有異常都有適當的處理和日誌記錄"
+      ]
+    }
+  ],
+  "technical_debt": [
+    {
+      "item": "程式碼註解語言不一致",
+      "description": "混用波蘭文、英文和中文",
+      "severity": "低"
+    },
+    {
+      "item": "魔術數字",
+      "description": "程式碼中有許多硬編碼的數字（如 4096, 600, 1200）",
+      "severity": "中"
+    },
+    {
+      "item": "長方法",
+      "description": "Table.cs 中有多個超過 50 行的方法",
+      "severity": "中"
+    },
+    {
+      "item": "職責過多",
+      "description": "Table.cs 超過 1200 行，違反單一職責原則",
+      "severity": "高"
+    },
+    {
+      "item": "缺少介面",
+      "description": "沒有使用介面進行依賴注入，難以測試",
+      "severity": "中"
+    },
+    {
+      "item": "TODO 註解",
+      "description": "程式碼中有多處 TODO 需要處理",
+      "severity": "中"
+    }
+  ],
+  "priority_summary": {
+    "immediate": [
+      "Bug 1: 執行緒管理問題",
+      "Bug 3: Thread.Sleep 問題",
+      "任務 1.3: 投注驗證"
+    ],
+    "short_term": [
+      "任務 1.2: 卡片資訊安全",
+      "任務 2.3: 網路通訊重構",
+      "任務 3.1: 單元測試建立"
+    ],
+    "medium_term": [
+      "任務 4.1-4.3: 效能優化",
+      "任務 3.2: 整合測試",
+      "任務 2.2: Info 訊息系統"
+    ],
+    "long_term": [
+      "任務 5.1-5.3: UX 改善",
+      "任務 3.3: 文檔完善"
+    ]
+  }
+}

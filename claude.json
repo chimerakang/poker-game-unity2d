@@ -3,7 +3,15 @@
     "mcp-unity": {
       "command": "node",
       "args": [
-        "/Volumes/eclipse/unity_projects/poker-game-unity2d/unity-mcp/TestProjects/UnityMCPTests/Library/PackageCache/com.gamelovers.mcp-unity@7a061ae194/Server~/build/index.js"
+        "/Volumes/eclipse/unity_projects/poker-game-unity2d/UnityProject/PokerGame/Library/PackageCache/com.gamelovers.mcp-unity@7a061ae194/Server~/build/index.js"
+      ]
+    },
+    "notion": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "mcp-remote",
+        "https://mcp.notion.com/mcp"
       ]
     }
   }

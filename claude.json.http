@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "mcp-unity": {
+      "command": "node",
+      "args": [
+        "/Volumes/eclipse/unity_projects/poker-game-unity2d/UnityProject/PokerGame/Library/PackageCache/com.gamelovers.mcp-unity@7a061ae194/Server~/build/index.js"
+      ]
+    },
+    "notion": {
+      "url": "https://mcp.notion.com/mcp"
+    }
+  }
+}

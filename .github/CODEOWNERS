@@ -1,0 +1,26 @@
+# This is a CODEOWNERS file.
+# Each line is a file pattern followed by one or more owners.
+
+# Default owner for all files
+* @github_username_for_project_lead
+
+# Backend Go services
+/server/ @github_username_for_backend_lead
+
+# Admin Portal (Vue.js)
+/admin-portal/ @github_username_for_frontend_lead
+
+# Main Web App (HTML/JS/Vue)
+/web/ @github_username_for_frontend_lead
+
+# Wear OS Application
+/wear/ @github_username_for_android_lead
+
+# Deployment and infrastructure
+/deploy/ @github_username_for_devops_lead
+/Makefile @github_username_for_devops_lead
+/integration_e2e_test.go @github_username_for_devops_lead
+
+# Documentation
+/docs/ @github_username_for_tech_writer_or_lead
+
