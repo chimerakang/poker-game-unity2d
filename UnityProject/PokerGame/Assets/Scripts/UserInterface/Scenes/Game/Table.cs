@@ -122,6 +122,11 @@ public class Table : MonoBehaviour
 
     private GameMode mode = GameMode.No_Bots;
 
+    // Manager References
+    private GameStateManager gameStateManager;
+    private UIController uiController;
+    private PlayerActionHandler playerActionHandler;
+
     // Start is called before the first frame update
     void Start()
     {
@@ -130,11 +135,6 @@ public class Table : MonoBehaviour
         //ShowMenu(true);
         if (MyGameManager.Instance.MainPlayer == null)
             return;
-
-        // Pierwszy update wy�wietlanego info g��wnego gracza
-        this.InfoMainPlayerName.text = MyGameManager.Instance.MainPlayer.Nick;
-        this.InfoMainPlayerChips.text = Convert.ToString(MyGameManager.Instance.MainPlayer.TokensCount) + " $";
-        this.InfoMainPlayerBid.text = "Bet\n" + Convert.ToString(0) + " $";
 
         //Pobranie GameObject'�w przygotowanych na graczy i na karty stolika ze sceny
         //(Graczy mamy na sztywno utworzonych na scenie, a nie spawn'owanych po doj�ciu kogo� do stolika,
@@ -164,6 +164,9 @@ public class Table : MonoBehaviour
         // inicjalizacja numeru rundy
         this.round = -1;
 
+        // Initialize managers
+        InitializeManagers();
+
         // Use NetworkManager for all network communication
         // Subscribe to network events
         NetworkManager.Instance.OnPlayerTurnReceived += HandlePlayerTurn;
@@ -179,6 +182,50 @@ public class Table : MonoBehaviour
         // Start network communication
         NetworkManager.Instance.StartGameCommunication();
         NetworkManager.Instance.StartMenuCommunication();
+    }
+
+    /// <summary>
+    /// Initialize all manager components.
+    /// </summary>
+    private void InitializeManagers()
+    {
+        // Create GameStateManager
+        GameObject gameStateObj = new GameObject("GameStateManager");
+        gameStateObj.transform.SetParent(this.transform);
+        gameStateManager = gameStateObj.AddComponent<GameStateManager>();
+
+        // Create UIController
+        GameObject uiControllerObj = new GameObject("UIController");
+        uiControllerObj.transform.SetParent(this.transform);
+        uiController = uiControllerObj.AddComponent<UIController>();
+        // Initialize with UI references
+        uiController.InfoMainPlayerName = this.InfoMainPlayerName;
+        uiController.InfoMainPlayerChips = this.InfoMainPlayerChips;
+        uiController.InfoMainPlayerBid = this.InfoMainPlayerBid;
+        uiController.Initialize(this.Players, this.CardsObject);
+
+        // Create PlayerActionHandler
+        GameObject actionHandlerObj = new GameObject("PlayerActionHandler");
+        actionHandlerObj.transform.SetParent(this.transform);
+        playerActionHandler = actionHandlerObj.AddComponent<PlayerActionHandler>();
+
+        // Subscribe to manager events
+        gameStateManager.OnGameActiveChanged += OnGameActiveChanged;
+        gameStateManager.OnRoundChanged += OnRoundChangedByManager;
+        gameStateManager.OnShowdownPhaseChanged += OnShowdownPhaseChanged;
+        playerActionHandler.OnActionSent += OnPlayerActionSent;
+
+        // Initialize main player UI
+        if (MyGameManager.Instance.MainPlayer != null)
+        {
+            uiController.UpdateMainPlayerInfo(
+                MyGameManager.Instance.MainPlayer.Nick,
+                MyGameManager.Instance.MainPlayer.TokensCount,
+                0
+            );
+        }
+
+        Debug.Log("All managers initialized successfully");
     }
 
     // Clean up when leaving the scene to prevent resource leaks
@@ -198,7 +245,20 @@ public class Table : MonoBehaviour
             NetworkManager.Instance.OnPlayerListReceived -= HandlePlayerList;
         }
 
-        Debug.Log("Table scene cleanup completed - events unsubscribed");
+        // Unsubscribe from manager events
+        if (gameStateManager != null)
+        {
+            gameStateManager.OnGameActiveChanged -= OnGameActiveChanged;
+            gameStateManager.OnRoundChanged -= OnRoundChangedByManager;
+            gameStateManager.OnShowdownPhaseChanged -= OnShowdownPhaseChanged;
+        }
+
+        if (playerActionHandler != null)
+        {
+            playerActionHandler.OnActionSent -= OnPlayerActionSent;
+        }
+
+        Debug.Log("Table scene cleanup completed - all events unsubscribed");
     }
 
     // Coroutine to show winner popup with delay (replaces Thread.Sleep to prevent freezing)
@@ -225,6 +285,8 @@ public class Table : MonoBehaviour
         if (!this.displayPlayerTurnPopup)
         {
             CommunicatePlayersTurn(playerNick);
+            // Use GameStateManager to track player turn
+            gameStateManager.SetPlayerTurn(playerNick);
             this.whichPlayerTurn = playerNick;
         }
     }
@@ -258,8 +320,8 @@ public class Table : MonoBehaviour
         }
 
         this.displayWinnerPopup = true;
-        this.isShowdownPhase = true;
-        Debug.Log("Showdown phase activated - cards can now be revealed");
+        // Use GameStateManager to manage showdown phase
+        gameStateManager.EnableShowdown();
     }
 
     private void HandleGameStatus(bool gameStarted)
@@ -267,23 +329,24 @@ public class Table : MonoBehaviour
         if (gameStarted)
         {
             playersStates.Clear();
-            this.isGameOn = true;
             this.showStartGameButton = false;
             this.resetScene = true;
-            this.isShowdownPhase = false;
-            Debug.Log("New game started - showdown phase reset, cards hidden");
+            // Use GameStateManager to manage game state
+            gameStateManager.StartGame();
+            gameStateManager.DisableShowdown();
         }
         else
         {
-            this.isGameOn = false;
-            this.isShowdownPhase = false;
+            // Use GameStateManager to manage game state
+            gameStateManager.EndGame();
         }
     }
 
     private void HandleRoundChanged(int roundNumber)
     {
-        this.round = roundNumber;
-        // TODO: Update UI to display round number
+        // Use GameStateManager to manage round state
+        gameStateManager.SetRound(roundNumber);
+        // TODO: Update UI to display round number via UIController
     }
 
     private void HandleInfoMessage(string message)
@@ -345,6 +408,8 @@ public class Table : MonoBehaviour
         Debug.Log(splitted[0]);
         Debug.Log(splitted[1]);
         this.readyToSendMove = true;
+        // Enable player actions through PlayerActionHandler
+        playerActionHandler.EnableActions();
         //Czekamy teraz na klikniecie ktoregos z przyciskow. wyslanie kolejnego requesta do serwera jest wykonywane w metodach przyciskow
     }
 
@@ -658,10 +723,9 @@ public class Table : MonoBehaviour
             PlayerState player = state.Value;
             if (player.Nick == MyGameManager.Instance.MainPlayer.Nick)
             {
-                this.InfoMainPlayerName.text = player.Nick;
-                this.InfoMainPlayerChips.text = Convert.ToString(player.TokensCount) + " $";
+                // Use UIController to update main player info
+                uiController.UpdateMainPlayerInfo(player.Nick, player.TokensCount, player.CurrentBet);
                 MyGameManager.Instance.MainPlayer.TokensCount = player.TokensCount;
-                this.InfoMainPlayerBid.text = "Bet\n" + Convert.ToString(player.CurrentBet) + " $";
                 this.ShowMainPlayerCards(state.Value.Hand); // karty g��wnego gracza
                 mainPlayerSeat = player.SeatNr;
                 players.Add(player);
@@ -1112,33 +1176,30 @@ public class Table : MonoBehaviour
     // TODO wysy�anie ��da� mo�na ewentualnie przenie�� do osobnej klasy
     public void OnCheckButton()
     {
-        Debug.Log("Check");
         if(this.readyToSendMove)
         {
-            NetworkStream gameStream = MyGameManager.Instance.gameServerConnection.stream;
-            NetworkHelper.SendPlayerAction(gameStream, "check", 0);
+            playerActionHandler.Check();
             this.readyToSendMove = false;
             ShowMenu(false);
         }
     }
+
     public void OnAllInButton()
     {
-        Debug.Log("All in");
         if (this.readyToSendMove)
         {
-            NetworkStream gameStream = MyGameManager.Instance.gameServerConnection.stream;
-            NetworkHelper.SendPlayerAction(gameStream, "all_in", 0);
+            int playerChips = MyGameManager.Instance.MainPlayer.TokensCount;
+            playerActionHandler.AllIn(playerChips);
             this.readyToSendMove = false;
             ShowMenu(false);
         }
     }
+
     public void OnPassButton()
     {
-        Debug.Log("Pass/Fold");
         if (this.readyToSendMove)
         {
-            NetworkStream gameStream = MyGameManager.Instance.gameServerConnection.stream;
-            NetworkHelper.SendPlayerAction(gameStream, "fold", 0);
+            playerActionHandler.Fold();
             this.readyToSendMove = false;
             ShowMenu(false);
         }
@@ -1146,8 +1207,6 @@ public class Table : MonoBehaviour
     // Bet/Raise button with validation
     public void OnBidButton()
     {
-        Debug.Log("Bid");
-
         if (!this.readyToSendMove)
             return;
 
@@ -1165,47 +1224,25 @@ public class Table : MonoBehaviour
             return;
         }
 
-        // Check player has enough chips
+        // Get player and table information
         int playerChips = MyGameManager.Instance.MainPlayer.TokensCount;
-        if (betAmount > playerChips)
-        {
-            ShowPopup($"Insufficient chips. You have {playerChips} chips.");
-            return;
-        }
-
-        // Determine action type based on current bet
         int currentTableBid = this.gameTableState.CurrentBid;
         int playerCurrentBet = MyGameManager.Instance.MainPlayer.CurrentBet;
-        int callAmount = currentTableBid - playerCurrentBet;
 
-        string actionType;
-        if (currentTableBid == 0)
+        // Validate bet amount using PlayerActionHandler
+        if (!playerActionHandler.ValidateBetAmount(betAmount, playerChips, currentTableBid,
+            playerCurrentBet, out string errorMessage))
         {
-            // No bet on table - this is a bet
-            actionType = "bet";
-        }
-        else if (betAmount == callAmount)
-        {
-            // Matching current bet - this is a call
-            actionType = "call";
-        }
-        else if (betAmount > callAmount)
-        {
-            // Exceeding current bet - this is a raise
-            actionType = "raise";
-        }
-        else
-        {
-            ShowPopup($"Bet amount must be at least {callAmount} to call.");
+            ShowPopup(errorMessage);
             return;
         }
 
-        // All validations passed, send action to server
-        NetworkStream gameStream = MyGameManager.Instance.gameServerConnection.stream;
-        NetworkHelper.SendPlayerAction(gameStream, actionType, betAmount);
-        this.readyToSendMove = false;
-        ShowMenu(false);
-        Debug.Log($"Action sent to server: {actionType} {betAmount}");
+        // Use PlayerActionHandler to handle raise/bet
+        if (playerActionHandler.Raise(betAmount, playerChips, currentTableBid, playerCurrentBet))
+        {
+            this.readyToSendMove = false;
+            ShowMenu(false);
+        }
     }
 
     // Wysy�anie zapytania do serwera o rozpocz�cie gry
@@ -1297,6 +1334,44 @@ public class Table : MonoBehaviour
         
         // TODO doda� nie wpuszczanie do tego ekranu, je�li nie siedzimy przy �adnym stoliku i odpowiedni Popup z info
         //SceneManager.LoadScene("TableSettings");
+    }
+
+    // ========== Manager Event Handlers ==========
+
+    /// <summary>
+    /// Handle game active state change from GameStateManager.
+    /// </summary>
+    private void OnGameActiveChanged(bool isActive)
+    {
+        this.isGameOn = isActive;
+        Debug.Log($"Game active state changed: {isActive}");
+    }
+
+    /// <summary>
+    /// Handle round change from GameStateManager.
+    /// </summary>
+    private void OnRoundChangedByManager(int roundNumber)
+    {
+        this.round = roundNumber;
+        Debug.Log($"Round changed to: {roundNumber}");
+    }
+
+    /// <summary>
+    /// Handle showdown phase change from GameStateManager.
+    /// </summary>
+    private void OnShowdownPhaseChanged(bool isShowdown)
+    {
+        this.isShowdownPhase = isShowdown;
+        Debug.Log($"Showdown phase: {isShowdown}");
+    }
+
+    /// <summary>
+    /// Handle player action sent from PlayerActionHandler.
+    /// </summary>
+    private void OnPlayerActionSent(string actionType, int amount)
+    {
+        Debug.Log($"Player action sent: {actionType}, amount: {amount}");
+        // Network layer will handle sending to server
     }
 
     // TODO je�li dodamy tak� metod� do PopupText, wyrzuci�
