@@ -118,11 +118,7 @@ public class Table : MonoBehaviour
     bool isChangingSettingsOnClick = false;
     bool isChangingSettings = false;
 
-    Thread serverCommunicationMenu;
-    Thread serverCommunicationGame;
-
-    // Thread control flags for safe shutdown
-    private volatile bool isServerCommunicationRunning = true;
+    // Thread management is now handled by NetworkManager
 
     private GameMode mode = GameMode.No_Bots;
 
@@ -168,43 +164,41 @@ public class Table : MonoBehaviour
         // inicjalizacja numeru rundy
         this.round = -1;
 
-        // W��czenie osobnego w�tku do komunikacji z serwerem na porcie od komunikat�w z gry
-        // W tym w�tku Unity nie pozwala zmienia� nic na ekranie - update'owa� wygl�d
-        // ekranu mo�na tylko w w�tku g��wnym, w kt�rym dzia�a np. funkcja Start i Update
+        // Use NetworkManager for all network communication
+        // Subscribe to network events
+        NetworkManager.Instance.OnPlayerTurnReceived += HandlePlayerTurn;
+        NetworkManager.Instance.OnMoveRequestReceived += HandleMoveRequest;
+        NetworkManager.Instance.OnTableStateReceived += HandleTableState;
+        NetworkManager.Instance.OnPlayerStateReceived += HandlePlayerState;
+        NetworkManager.Instance.OnWinnerAnnounced += HandleWinner;
+        NetworkManager.Instance.OnGameStatusChanged += HandleGameStatus;
+        NetworkManager.Instance.OnRoundChanged += HandleRoundChanged;
+        NetworkManager.Instance.OnInfoMessageReceived += HandleInfoMessage;
+        NetworkManager.Instance.OnPlayerListReceived += HandlePlayerList;
 
-        this.serverCommunicationGame = new System.Threading.Thread(CommunicateWithServer);
-        this.serverCommunicationGame.Start();
-
-        this.serverCommunicationMenu = new System.Threading.Thread(CommunicateWithServerOnMenu);
-        this.serverCommunicationMenu.Start();
+        // Start network communication
+        NetworkManager.Instance.StartGameCommunication();
+        NetworkManager.Instance.StartMenuCommunication();
     }
 
-    // Clean up threads when leaving the scene to prevent resource leaks
+    // Clean up when leaving the scene to prevent resource leaks
     private void OnDestroy()
     {
-        // Signal threads to stop
-        isServerCommunicationRunning = false;
-
-        // Give threads a moment to finish gracefully
-        if (serverCommunicationGame != null && serverCommunicationGame.IsAlive)
+        // Unsubscribe from NetworkManager events
+        if (NetworkManager.Instance != null)
         {
-            serverCommunicationGame.Join(100); // Wait up to 100ms
-            if (serverCommunicationGame.IsAlive)
-            {
-                Debug.LogWarning("Game communication thread did not stop gracefully");
-            }
+            NetworkManager.Instance.OnPlayerTurnReceived -= HandlePlayerTurn;
+            NetworkManager.Instance.OnMoveRequestReceived -= HandleMoveRequest;
+            NetworkManager.Instance.OnTableStateReceived -= HandleTableState;
+            NetworkManager.Instance.OnPlayerStateReceived -= HandlePlayerState;
+            NetworkManager.Instance.OnWinnerAnnounced -= HandleWinner;
+            NetworkManager.Instance.OnGameStatusChanged -= HandleGameStatus;
+            NetworkManager.Instance.OnRoundChanged -= HandleRoundChanged;
+            NetworkManager.Instance.OnInfoMessageReceived -= HandleInfoMessage;
+            NetworkManager.Instance.OnPlayerListReceived -= HandlePlayerList;
         }
 
-        if (serverCommunicationMenu != null && serverCommunicationMenu.IsAlive)
-        {
-            serverCommunicationMenu.Join(100); // Wait up to 100ms
-            if (serverCommunicationMenu.IsAlive)
-            {
-                Debug.LogWarning("Menu communication thread did not stop gracefully");
-            }
-        }
-
-        Debug.Log("Table scene cleanup completed - threads terminated");
+        Debug.Log("Table scene cleanup completed - events unsubscribed");
     }
 
     // Coroutine to show winner popup with delay (replaces Thread.Sleep to prevent freezing)
@@ -223,172 +217,113 @@ public class Table : MonoBehaviour
         }
     }
 
-    public void CommunicateWithServer()
+    // ========== NetworkManager Event Handlers ==========
+    // These methods are called by NetworkManager when network events occur
+
+    private void HandlePlayerTurn(string playerNick)
     {
-        // Pobranie strumienia do komunikacji z serwerem na porcie od zdarze� gry
-        // (w��czamy te ��cze obecnie w ekranie Login po udanym logowaniu) - TODO mo�e przenie�� to dopiero do tego ekranu?
-        NetworkStream gameStream = MyGameManager.Instance.gameServerConnection.stream;
-
-        /* P�tla do odbierania komunikat�w od serwera
-         * Tutaj odbierane s�:
-         * - zapytania od serwera o wykonanie ruchu przez gracza
-         * - komunikaty od serwera z informacjami o stanie stolika i wszystkich graczy (w tym ich kartach)
-         * (TODO (PGGP-54) zmieni�, �eby odbierane by�y tylko karty naszego gracza, a reszty tylko na koniec gry - ale to akurat na serwerze)
-         * - komunikaty od serwera czyj ruch i pod koniec gry, kto zwyci�y�
-         */
-        while (isServerCommunicationRunning)
+        if (!this.displayPlayerTurnPopup)
         {
-            if (gameStream.DataAvailable)
-            {
-                UnityEngine.Debug.Log("sa dane na strumieniu");
-                string gameRequest = NetworkHelper.ReadNetworkStream(gameStream);
-                gameStream.Flush();
-
-                /* Wiadomo�ci o zdarzeniach z gry od serwera s� rozdzielane znacznikiem :G: (od Game)
-                 * i maj� posta� Typ_wiadomo�ci|Tre��
-                 * Podczas przesy�ania wiadomo�ci o stanie gry wysy�anych jest na raz kilka wiadomo�ci:
-                 * (wszystkie zaczynaj� si� od znacznika :G:, wi�c w sumie to osobne wiadomo�ci, ale to tak dla jasno�ci jak to dzia�a)
-                 * - wiadomo�� typu "Round" (kt�ra to runda gry) TODO (cz. PGGP-44) doda� jej odbieranie tu i wy�wietlanie gdzie� na g�rze ekranu numeru rundy
-                 * - wiadomo�� typu "Table state"
-                 * - kilka wiadomo�ci typu "Player state" (o stanie ka�dego z graczy)
-                 * - wiadomo�� typu "Which player turn"
-                 */
-                // TODO (cz. PGGP-44) doda� jeszcze odbieranie wiadomo�ci typu 'Info' i wy�wietlanie takich komunikat�w na ekranie
-                string[] splittedRequests = gameRequest.Split(new string(":G:"));
-
-                foreach (string singleRequest in splittedRequests)
-                {
-                    Debug.Log(singleRequest);
-                    string[] splitted = singleRequest.Split(new string("|"));
-                    if (splitted[0] == "Which player turn") // komunikat czyj teraz ruch
-                    {
-                        if(!this.displayPlayerTurnPopup)
-                        {
-                            CommunicatePlayersTurn(splitted[1]);
-                            this.whichPlayerTurn = splitted[1];
-                        }
-                    }
-                    else if (splitted[0] == "Move request") // zapytanie o wykonanie ruchu
-                    {
-                        MoveRequestResponse(splitted);
-                    }
-                    else if (splitted[0] == "Table state") // komunikat stanu stolika
-                    {
-                        this.gameTableState.UnpackGameState(splitted); // Tre�� wiadomo�ci o stanie stolika ma jak�� struktur�, kt�r� odpakowuje ta metoda
-                        Debug.Log(this.gameTableState);
-                    }
-                    else if (splitted[0] == "Player state") // komunikat stanu kt�rego� z graczy
-                    {
-                        PlayerState playerState = new PlayerState();
-                        playerState.UnpackGameState(splitted); // Tre�� wiadomo�ci o stanie gracza ma jak�� struktur�, kt�r� odpakowuje ta metoda
-                        Debug.Log(playerState);
-                        this.playersStates[playerState.Nick] = playerState;
-                        Debug.Log("Player state count: " + this.playersStates.Count);
-                    }
-                    else if(splitted[0] == "Winner") // komunikat z Nick'iem zwyci�zcy
-                    {
-                        this.winnerNick = splitted[1];
-                        Debug.Log("Winner: " + this.winnerNick);
-                        if (this.winnerNick == MyGameManager.Instance.MainPlayer.Nick) {
-                            //MyGameManager.Instance.MainPlayer.Xp += 100;
-                        }
-                        this.displayWinnerPopup = true;
-                        // Security: Enable showdown phase - now it's safe to reveal all cards
-                        this.isShowdownPhase = true;
-                        Debug.Log("Showdown phase activated - cards can now be revealed");
-                    }
-                    else if(splitted[0] == "Status") // komunikaty o statusie gry (zacz�a si�, sko�czy�a)
-                    {
-                        if (splitted[1] == "Game started")
-                        {
-                            playersStates.Clear(); // czyszczenie listy graczy na pocz�tku ka�dego rozdania
-                            this.isGameOn = true;
-                            this.showStartGameButton = false;
-                            this.resetScene = true;
-                            // Security: Reset showdown phase for new game - cards should be hidden
-                            this.isShowdownPhase = false;
-                            Debug.Log("New game started - showdown phase reset, cards hidden");
-                        }
-                        else if (splitted[1] == "Game ended")
-                        {
-                            this.isGameOn = false;
-                            // Security: Game ended, reset showdown for next round
-                            this.isShowdownPhase = false;
-                        }
-                    }
-                    else if(splitted[0] == "Round")
-                    {
-                        this.round = Convert.ToInt32(splitted[1]);
-                    }
-                }
-            }
-
-            if (this.leftTableSuccess || this.isChangingSettings)
-                running = false;
+            CommunicatePlayersTurn(playerNick);
+            this.whichPlayerTurn = playerNick;
         }
-
-        // dodatkowo po wyj�ciu czyszczenie strumienia od komunikat�w z gry, �eby nie zosta�a na nim stara pro�ba o wykonanie ruchu
-        gameStream.Flush();
     }
 
-    // analogiczna p�tla odbierania komunikat�w od serwera jak CommunicateWithServer, tylko na porcie od zapyta� z Menu
-    public void CommunicateWithServerOnMenu()
+    private void HandleMoveRequest(string[] splitted)
     {
-        NetworkStream menuStream = MyGameManager.Instance.mainServerConnection.stream;
+        MoveRequestResponse(splitted);
+    }
 
-        while (isServerCommunicationRunning)
+    private void HandleTableState(GameTableState tableState)
+    {
+        this.gameTableState = tableState;
+        Debug.Log(this.gameTableState);
+    }
+
+    private void HandlePlayerState(PlayerState playerState)
+    {
+        Debug.Log(playerState);
+        this.playersStates[playerState.Nick] = playerState;
+        Debug.Log("Player state count: " + this.playersStates.Count);
+    }
+
+    private void HandleWinner(string winnerNick)
+    {
+        this.winnerNick = winnerNick;
+        Debug.Log("Winner: " + this.winnerNick);
+
+        if (this.winnerNick == MyGameManager.Instance.MainPlayer.Nick)
         {
-            if (menuStream.DataAvailable)
+            // MyGameManager.Instance.MainPlayer.Xp += 100;
+        }
+
+        this.displayWinnerPopup = true;
+        this.isShowdownPhase = true;
+        Debug.Log("Showdown phase activated - cards can now be revealed");
+    }
+
+    private void HandleGameStatus(bool gameStarted)
+    {
+        if (gameStarted)
+        {
+            playersStates.Clear();
+            this.isGameOn = true;
+            this.showStartGameButton = false;
+            this.resetScene = true;
+            this.isShowdownPhase = false;
+            Debug.Log("New game started - showdown phase reset, cards hidden");
+        }
+        else
+        {
+            this.isGameOn = false;
+            this.isShowdownPhase = false;
+        }
+    }
+
+    private void HandleRoundChanged(int roundNumber)
+    {
+        this.round = roundNumber;
+        // TODO: Update UI to display round number
+    }
+
+    private void HandleInfoMessage(string message)
+    {
+        // Display info message as popup
+        ShowPopup(message);
+    }
+
+    private void HandlePlayerList(string[] splitted)
+    {
+        // Handle menu messages about player list changes
+        // This is called from the menu communication thread
+
+        if (splitted[1] == "4") // Response to leave table request
+        {
+            if (splitted[2] == "0") // OK
+                this.leftTableSuccess = true;
+        }
+        else if (splitted[1] == "add")
+        {
+            if (!this.playersStates.ContainsKey(MyGameManager.Instance.MainPlayer.Nick))
             {
-                UnityEngine.Debug.Log("sa dane na strumieniu MENU");
-                string menuRequest = NetworkHelper.ReadNetworkStream(menuStream);
-                menuStream.Flush();
-
-                Debug.Log(menuRequest);
-                string[] splittedRequests = menuRequest.Split(new string("answer"));
-                
-                foreach (string singleRequest in splittedRequests)
-                {
-                    Debug.Log(singleRequest);
-
-                    if (singleRequest == null || singleRequest == "") // pomi� pusty
-                        continue;
-
-                    string[] splitted = singleRequest.Split(new string(" "));
-
-                    // przed pierwsz� spacj� jest pusty element, dlatego od indeksu 1 jedziemy
-                    if (splitted[1] == "4") // odpowied� na zapytanie o odej�cie od stolika
-                    {
-                        if (splitted[2] == "0") // OK
-                            this.leftTableSuccess = true;
-                    }
-                    else if (splitted[1] == "add") {
-                        if (!this.playersStates.ContainsKey(MyGameManager.Instance.MainPlayer.Nick)) {
-                            Debug.Log("You weren't in the dictionary, let's add you now!");
-                            this.playersStates.Add(MyGameManager.Instance.MainPlayer.Nick, MyGameManager.Instance.MainPlayer);
-                        }
-                        Debug.Log("Added player " + splitted[2]);
-                        string nick = splitted[2];
-                        int tokens = Int32.Parse(splitted[3]);
-                        int xp = Int32.Parse(splitted[4]);
-                        int seat = Int32.Parse(splitted[5]);
-                        PlayerState newPlayer = new PlayerState(nick,null,tokens,0,xp,seat);
-                        Debug.Log("Dictionary size: " + this.playersStates.Count);
-                        this.playersStates.Add(newPlayer.Nick, newPlayer);
-                        Debug.Log("Dictionary size: " + this.playersStates.Count);
-                    }
-                    else if (splitted[1] == "rem") {
-                        this.playersStates.Remove(splitted[2]);
-                        this.resetScene = true;
-                        Debug.Log("Dictionary size: " + this.playersStates.Count);
-                    }
-                }
-                
+                Debug.Log("You weren't in the dictionary, let's add you now!");
+                this.playersStates.Add(MyGameManager.Instance.MainPlayer.Nick, MyGameManager.Instance.MainPlayer);
             }
-            if (isChangingSettingsOnClick)
-                isChangingSettings = true;
-            if (this.leftTableSuccess || isChangingSettings)
-                running = false;
+            Debug.Log("Added player " + splitted[2]);
+            string nick = splitted[2];
+            int tokens = int.Parse(splitted[3]);
+            int xp = int.Parse(splitted[4]);
+            int seat = int.Parse(splitted[5]);
+            PlayerState newPlayer = new PlayerState(nick, null, tokens, 0, xp, seat);
+            Debug.Log("Dictionary size: " + this.playersStates.Count);
+            this.playersStates.Add(newPlayer.Nick, newPlayer);
+            Debug.Log("Dictionary size: " + this.playersStates.Count);
+        }
+        else if (splitted[1] == "rem")
+        {
+            this.playersStates.Remove(splitted[2]);
+            this.resetScene = true;
+            Debug.Log("Dictionary size: " + this.playersStates.Count);
         }
     }
 
@@ -1132,19 +1067,13 @@ public class Table : MonoBehaviour
         if (this.leftTableSuccess)
         {
             this.leftTableSuccess = false;
-            // wy��czenie w�tk�w od komunikacji z serwerem w ekranie Table
-            this.serverCommunicationMenu.Join();
-            this.serverCommunicationGame.Join();
-
+            // Network threads are managed by NetworkManager and will be cleaned up automatically
             SceneManager.LoadScene("PlayMenu");
         }
         else if(this.isChangingSettings){
             this.isChangingSettings = false;
             this.isChangingSettingsOnClick = false;
-            // wy��czenie w�tk�w od komunikacji z serwerem w ekranie Table
-            this.serverCommunicationMenu.Join();
-            this.serverCommunicationGame.Join();
-
+            // Network threads are managed by NetworkManager and will be cleaned up automatically
             SceneManager.LoadScene("TableSettings");
         }
 
