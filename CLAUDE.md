@@ -1,5 +1,16 @@
 # Poker Game Unity 2D - Claude 開發協作指南
 
+## 🔗 專案連結
+
+**Notion 專案主頁**: [德州麻將遊戲 - Notion](https://www.notion.so/b330500a4fa54263951300d4cd89f706)
+
+**相關文件**:
+- [📋 任務拆分與規劃](https://www.notion.so/283f030bec8581ea9aadf86f26471fe7) - 完整任務清單與進度
+- [✅ 階段一完成報告](https://www.notion.so/284f030bec85811d81b2dedd7e2b3830) - 架構重構總結
+- [✅ 階段一整合完成](https://www.notion.so/284f030bec85817f9126ebe793ccafe0) - 管理器整合報告
+
+---
+
 ## 📋 專案概述
 
 這是一個**德州撲克多人遊戲專案**，採用前後端分離架構：
