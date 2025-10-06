@@ -52,10 +52,10 @@ func (s *GameServiceServer) JoinTable(ctx context.Context, req *game.JoinTableRe
 		}, nil
 	}
 
-	// 轉換遊戲狀態
+	// 轉換遊戲狀態（只發送該玩家應該看到的卡片）
 	var gameState *game.GameState
 	if resp.GameState != nil {
-		gameState = s.convertGameStateToProto(resp.GameState)
+		gameState = s.convertGameStateToProto(resp.GameState, req.UserId)
 	}
 
 	// 廣播玩家加入事件
@@ -123,10 +123,10 @@ func (s *GameServiceServer) MakeMove(ctx context.Context, req *game.MakeMoveRequ
 		}, nil
 	}
 
-	// 轉換遊戲狀態
+	// 轉換遊戲狀態（只發送該玩家應該看到的卡片）
 	var gameState *game.GameState
 	if resp.GameState != nil {
-		gameState = s.convertGameStateToProto(resp.GameState)
+		gameState = s.convertGameStateToProto(resp.GameState, req.UserId)
 	}
 
 	// 廣播玩家行動事件
@@ -152,10 +152,10 @@ func (s *GameServiceServer) GetGameState(ctx context.Context, req *game.GetGameS
 		return nil, status.Errorf(codes.NotFound, "Failed to get game state: %v", err)
 	}
 
-	// 轉換遊戲狀態
+	// 轉換遊戲狀態（只發送該玩家應該看到的卡片）
 	var gameState *game.GameState
 	if resp.GameState != nil {
-		gameState = s.convertGameStateToProto(resp.GameState)
+		gameState = s.convertGameStateToProto(resp.GameState, req.UserId)
 	}
 
 	return &game.GetGameStateResponse{
@@ -298,7 +298,7 @@ func (s *GameServiceServer) broadcastPlayerActionEvent(tableID, userID, action s
 }
 
 // 輔助方法：轉換遊戲狀態到Proto格式
-func (s *GameServiceServer) convertGameStateToProto(state *tableModel.GameState) *game.GameState {
+func (s *GameServiceServer) convertGameStateToProto(state *tableModel.GameState, requestingUserID string) *game.GameState {
 	if state == nil {
 		return nil
 	}
@@ -306,10 +306,23 @@ func (s *GameServiceServer) convertGameStateToProto(state *tableModel.GameState)
 	// 轉換玩家
 	var protoPlayers []*game.Player
 	for _, player := range state.Players {
+		// 安全性過濾：只有在 Showdown 階段或玩家自己的手牌才發送
+		var playerHand []*game.Card
+		isShowdown := state.Phase == gameModel.PhaseShowdown
+		isOwnHand := player.UserID == requestingUserID
+
+		if isShowdown || isOwnHand {
+			// Showdown 階段或自己的手牌：顯示真實卡片
+			playerHand = s.convertCardsToProto(player.Hand)
+		} else {
+			// 其他情況：不發送手牌（客戶端會顯示牌背）
+			playerHand = nil
+		}
+
 		protoPlayer := &game.Player{
 			UserId:      player.UserID,
 			Nickname:    player.Nickname,
-			Hand:        s.convertCardsToProto(player.Hand),
+			Hand:        playerHand,
 			TokensCount: player.TokensCount,
 			CurrentBet:  player.CurrentBet,
 			SeatNumber:  player.SeatIndex,
