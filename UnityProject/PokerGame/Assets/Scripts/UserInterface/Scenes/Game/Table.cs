@@ -1187,7 +1187,7 @@ public class Table : MonoBehaviour
         if(this.readyToSendMove)
         {
             NetworkStream gameStream = MyGameManager.Instance.gameServerConnection.stream;
-            NetworkHelper.WriteNetworkStream(gameStream, "1 ");
+            NetworkHelper.SendPlayerAction(gameStream, "check", 0);
             this.readyToSendMove = false;
             ShowMenu(false);
         }
@@ -1198,18 +1198,18 @@ public class Table : MonoBehaviour
         if (this.readyToSendMove)
         {
             NetworkStream gameStream = MyGameManager.Instance.gameServerConnection.stream;
-            NetworkHelper.WriteNetworkStream(gameStream, "3 ");
+            NetworkHelper.SendPlayerAction(gameStream, "all_in", 0);
             this.readyToSendMove = false;
             ShowMenu(false);
         }
     }
     public void OnPassButton()
     {
-        Debug.Log("Pass");
+        Debug.Log("Pass/Fold");
         if (this.readyToSendMove)
         {
             NetworkStream gameStream = MyGameManager.Instance.gameServerConnection.stream;
-            NetworkHelper.WriteNetworkStream(gameStream, "0 ");
+            NetworkHelper.SendPlayerAction(gameStream, "fold", 0);
             this.readyToSendMove = false;
             ShowMenu(false);
         }
@@ -1244,23 +1244,39 @@ public class Table : MonoBehaviour
             return;
         }
 
-        // Check if bet meets minimum requirement (current table bid)
+        // Determine action type based on current bet
         int currentTableBid = this.gameTableState.CurrentBid;
         int playerCurrentBet = MyGameManager.Instance.MainPlayer.CurrentBet;
-        int additionalBetNeeded = currentTableBid - playerCurrentBet;
+        int callAmount = currentTableBid - playerCurrentBet;
 
-        if (betAmount < currentTableBid)
+        string actionType;
+        if (currentTableBid == 0)
         {
-            ShowPopup($"Minimum bet is {currentTableBid} (you need to add at least {additionalBetNeeded}).");
+            // No bet on table - this is a bet
+            actionType = "bet";
+        }
+        else if (betAmount == callAmount)
+        {
+            // Matching current bet - this is a call
+            actionType = "call";
+        }
+        else if (betAmount > callAmount)
+        {
+            // Exceeding current bet - this is a raise
+            actionType = "raise";
+        }
+        else
+        {
+            ShowPopup($"Bet amount must be at least {callAmount} to call.");
             return;
         }
 
-        // All validations passed, send bet to server
+        // All validations passed, send action to server
         NetworkStream gameStream = MyGameManager.Instance.gameServerConnection.stream;
-        NetworkHelper.WriteNetworkStream(gameStream, "2 " + this.betFieldText);
+        NetworkHelper.SendPlayerAction(gameStream, actionType, betAmount);
         this.readyToSendMove = false;
         ShowMenu(false);
-        Debug.Log($"Bet sent to server: {betAmount}");
+        Debug.Log($"Action sent to server: {actionType} {betAmount}");
     }
 
     // Wysy�anie zapytania do serwera o rozpocz�cie gry

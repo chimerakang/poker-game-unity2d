@@ -176,34 +176,54 @@ func (b *TCPBridge) handleMenuRequest(request string) string {
 		loginResp.User.Username)
 }
 
+// PlayerActionRequest represents the JSON structure from Unity
+type PlayerActionRequest struct {
+	Action string `json:"action"` // "fold", "check", "call", "raise", "bet", "all_in"
+	Amount int    `json:"amount"` // Bet amount (0 for fold/check/all_in)
+}
+
 func (b *TCPBridge) handleGameRequest(request string) string {
 	request = strings.TrimSpace(request)
 
-	// Unity遊戲請求格式: "action_code [parameters]"
-	if request == "100" { // 下一手遊戲
+	// Handle legacy "100" start game request
+	if request == "100" {
 		return ":G:Status|Game started:G:Round|0"
 	}
 
-	// 玩家動作 (1=check, 2=bet, 3=all_in, 0=fold)
+	// Try to parse as JSON (new protocol)
+	var actionReq PlayerActionRequest
+	if err := json.Unmarshal([]byte(request), &actionReq); err == nil {
+		// Successfully parsed JSON
+		log.Printf("Received JSON action: %s, amount: %d", actionReq.Action, actionReq.Amount)
+		return b.processPlayerAction(actionReq.Action, actionReq.Amount)
+	}
+
+	// Fallback: Legacy numeric protocol support (backward compatibility)
+	// This can be removed once all clients are updated
 	if len(request) > 0 {
 		action := request[0:1]
 		switch action {
 		case "0": // Fold
+			log.Println("Legacy protocol: Fold")
 			return b.processPlayerAction("fold", 0)
 		case "1": // Check
+			log.Println("Legacy protocol: Check")
 			return b.processPlayerAction("check", 0)
 		case "2": // Bet/Raise
-			amount := b.parseAmount(request)
-			return b.processPlayerAction("raise", amount)
+			amount := b.parseAmountLegacy(request)
+			log.Printf("Legacy protocol: Bet/Raise %d", amount)
+			return b.processPlayerAction("bet", amount)
 		case "3": // All-in
+			log.Println("Legacy protocol: All-in")
 			return b.processPlayerAction("all_in", 0)
 		}
 	}
 
-	return ":G:Status|Action processed"
+	return ":G:Status|Invalid action"
 }
 
-func (b *TCPBridge) parseAmount(request string) int {
+// Legacy method for backward compatibility
+func (b *TCPBridge) parseAmountLegacy(request string) int {
 	parts := strings.Fields(request)
 	if len(parts) > 1 {
 		amount, err := strconv.Atoi(parts[1])
@@ -211,14 +231,29 @@ func (b *TCPBridge) parseAmount(request string) int {
 			return amount
 		}
 	}
-	return 50 // 默認下注金額
+	return 50 // Default amount
 }
 
 func (b *TCPBridge) processPlayerAction(action string, amount int) string {
-	// 這裡應該調用遊戲API處理玩家動作
-	// 目前返回模擬的遊戲狀態
+	// Validate action type
+	validActions := map[string]bool{
+		"fold": true, "check": true, "call": true,
+		"raise": true, "bet": true, "all_in": true,
+	}
 
-	// Unity期望的格式: ":G:類型|內容"
+	if !validActions[action] {
+		log.Printf("Invalid action: %s", action)
+		return ":G:Error|Invalid action type"
+	}
+
+	// TODO: Call backend API to process action
+	// Example: POST /api/v1/tables/{table_id}/action
+	// Request body: {"user_id": "...", "action": action, "amount": amount}
+
+	// For now, return simulated response
+	log.Printf("Processing action: %s, amount: %d", action, amount)
+
+	// Unity expected format: ":G:Type|Content"
 	response := fmt.Sprintf(":G:Which player turn|testplayer1:G:Table state|Name:TestTable:Cards:AH,KD,QS:TokensInGame:%d:CurrentBid:%d",
 		amount, amount)
 
