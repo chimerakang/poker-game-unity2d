@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Net.Sockets;
 using System.Threading;
 using UnityEngine;
@@ -30,6 +31,10 @@ public class NetworkManager : MonoBehaviour
     private Thread menuThread;
     private volatile bool isRunning = true;
 
+    // Reconnection management
+    private ReconnectionManager reconnectionManager;
+    private volatile bool isReconnecting = false;
+
     // Network events
     public event Action<string> OnPlayerTurnReceived;
     public event Action<string[]> OnMoveRequestReceived;
@@ -53,6 +58,27 @@ public class NetworkManager : MonoBehaviour
         }
         instance = this;
         DontDestroyOnLoad(gameObject);
+
+        // Initialize ReconnectionManager
+        InitializeReconnectionManager();
+    }
+
+    /// <summary>
+    /// Initialize or find ReconnectionManager.
+    /// </summary>
+    private void InitializeReconnectionManager()
+    {
+        reconnectionManager = FindObjectOfType<ReconnectionManager>();
+        if (reconnectionManager == null)
+        {
+            GameObject go = new GameObject("ReconnectionManager");
+            reconnectionManager = go.AddComponent<ReconnectionManager>();
+            DontDestroyOnLoad(go);
+        }
+
+        // Subscribe to reconnection events
+        reconnectionManager.OnReconnectionSuccess += OnReconnectionSuccess;
+        reconnectionManager.OnReconnectionFailed += OnReconnectionFailed;
     }
 
     /// <summary>
@@ -123,6 +149,30 @@ public class NetworkManager : MonoBehaviour
         {
             try
             {
+                // Check for connection loss using ReconnectionManager
+                if (reconnectionManager.IsConnectionLost(MyGameManager.Instance.gameServerConnection))
+                {
+                    Debug.LogWarning("NetworkManager: Game connection lost detected");
+                    HandleConnectionLost();
+
+                    // Wait for reconnection to complete or fail
+                    while (isReconnecting && isRunning)
+                    {
+                        Thread.Sleep(100);
+                    }
+
+                    // If still disconnected after reconnection attempts, exit loop
+                    if (!MyGameManager.Instance.gameServerConnection.Connected)
+                    {
+                        Debug.LogError("NetworkManager: Failed to reconnect, exiting game loop");
+                        break;
+                    }
+
+                    // Update stream reference after reconnection
+                    gameStream = MyGameManager.Instance.gameServerConnection.stream;
+                    continue;
+                }
+
                 if (gameStream.DataAvailable)
                 {
                     string gameRequest = NetworkHelper.ReadNetworkStream(gameStream);
@@ -143,9 +193,45 @@ public class NetworkManager : MonoBehaviour
 
                 Thread.Sleep(10); // Small delay to prevent busy waiting
             }
+            catch (SocketException e)
+            {
+                Debug.LogError($"NetworkManager: Socket error in game communication: {e.Message}");
+                HandleConnectionLost();
+
+                // Wait for reconnection
+                while (isReconnecting && isRunning)
+                {
+                    Thread.Sleep(100);
+                }
+
+                if (!MyGameManager.Instance.gameServerConnection.Connected)
+                {
+                    break;
+                }
+
+                gameStream = MyGameManager.Instance.gameServerConnection.stream;
+            }
+            catch (IOException e)
+            {
+                Debug.LogError($"NetworkManager: IO error in game communication: {e.Message}");
+                HandleConnectionLost();
+
+                // Wait for reconnection
+                while (isReconnecting && isRunning)
+                {
+                    Thread.Sleep(100);
+                }
+
+                if (!MyGameManager.Instance.gameServerConnection.Connected)
+                {
+                    break;
+                }
+
+                gameStream = MyGameManager.Instance.gameServerConnection.stream;
+            }
             catch (Exception e)
             {
-                Debug.LogError($"NetworkManager: Error in game communication loop: {e.Message}");
+                Debug.LogError($"NetworkManager: Unexpected error in game communication: {e.Message}");
                 break;
             }
         }
@@ -165,6 +251,30 @@ public class NetworkManager : MonoBehaviour
         {
             try
             {
+                // Check for connection loss using ReconnectionManager
+                if (reconnectionManager.IsConnectionLost(MyGameManager.Instance.menuServerConnection))
+                {
+                    Debug.LogWarning("NetworkManager: Menu connection lost detected");
+                    HandleConnectionLost();
+
+                    // Wait for reconnection to complete or fail
+                    while (isReconnecting && isRunning)
+                    {
+                        Thread.Sleep(100);
+                    }
+
+                    // If still disconnected after reconnection attempts, exit loop
+                    if (!MyGameManager.Instance.menuServerConnection.Connected)
+                    {
+                        Debug.LogError("NetworkManager: Failed to reconnect, exiting menu loop");
+                        break;
+                    }
+
+                    // Update stream reference after reconnection
+                    menuStream = MyGameManager.Instance.menuServerConnection.stream;
+                    continue;
+                }
+
                 if (menuStream.DataAvailable)
                 {
                     string menuRequest = NetworkHelper.ReadNetworkStream(menuStream);
@@ -184,9 +294,45 @@ public class NetworkManager : MonoBehaviour
 
                 Thread.Sleep(10);
             }
+            catch (SocketException e)
+            {
+                Debug.LogError($"NetworkManager: Socket error in menu communication: {e.Message}");
+                HandleConnectionLost();
+
+                // Wait for reconnection
+                while (isReconnecting && isRunning)
+                {
+                    Thread.Sleep(100);
+                }
+
+                if (!MyGameManager.Instance.menuServerConnection.Connected)
+                {
+                    break;
+                }
+
+                menuStream = MyGameManager.Instance.menuServerConnection.stream;
+            }
+            catch (IOException e)
+            {
+                Debug.LogError($"NetworkManager: IO error in menu communication: {e.Message}");
+                HandleConnectionLost();
+
+                // Wait for reconnection
+                while (isReconnecting && isRunning)
+                {
+                    Thread.Sleep(100);
+                }
+
+                if (!MyGameManager.Instance.menuServerConnection.Connected)
+                {
+                    break;
+                }
+
+                menuStream = MyGameManager.Instance.menuServerConnection.stream;
+            }
             catch (Exception e)
             {
-                Debug.LogError($"NetworkManager: Error in menu communication loop: {e.Message}");
+                Debug.LogError($"NetworkManager: Unexpected error in menu communication: {e.Message}");
                 break;
             }
         }
@@ -274,8 +420,46 @@ public class NetworkManager : MonoBehaviour
         }
     }
 
+    /// <summary>
+    /// Handle connection lost - trigger reconnection process.
+    /// </summary>
+    private void HandleConnectionLost()
+    {
+        if (!isReconnecting)
+        {
+            isReconnecting = true;
+            reconnectionManager.StartReconnection();
+        }
+    }
+
+    /// <summary>
+    /// Callback when reconnection succeeds.
+    /// </summary>
+    private void OnReconnectionSuccess()
+    {
+        Debug.Log("NetworkManager: Reconnection successful, resuming communication");
+        isReconnecting = false;
+    }
+
+    /// <summary>
+    /// Callback when reconnection fails after all attempts.
+    /// </summary>
+    private void OnReconnectionFailed()
+    {
+        Debug.LogError("NetworkManager: All reconnection attempts failed");
+        isReconnecting = false;
+        // Communication loops will exit due to connection being closed
+    }
+
     private void OnDestroy()
     {
+        // Unsubscribe from reconnection events
+        if (reconnectionManager != null)
+        {
+            reconnectionManager.OnReconnectionSuccess -= OnReconnectionSuccess;
+            reconnectionManager.OnReconnectionFailed -= OnReconnectionFailed;
+        }
+
         StopCommunication();
     }
 }
