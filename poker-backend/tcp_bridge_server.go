@@ -122,6 +122,10 @@ func (b *TCPBridge) handleGameConnection(conn net.Conn) {
 
 		if len(data) > 0 {
 			response := b.handleGameRequest(string(data))
+			// Ensure response ends with newline for client parsing
+			if len(response) > 0 && response[len(response)-1] != '\n' {
+				response += "\n"
+			}
 			conn.Write([]byte(response))
 		}
 	}
