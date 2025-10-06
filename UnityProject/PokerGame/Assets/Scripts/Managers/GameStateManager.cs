@@ -13,10 +13,12 @@ public class GameStateManager : MonoBehaviour
     public event Action<string> OnPhaseChanged;
     public event Action<int> OnRoundChanged;
     public event Action<bool> OnShowdownPhaseChanged;
+    public event Action<bool> OnGamePausedChanged;
 
     // State
     private bool isGameActive = false;
     private bool isShowdownPhase = false;
+    private bool isGamePaused = false;
     private int currentRound = -1;
     private string currentPhase = "";
     private string currentPlayerTurn = "";
@@ -24,6 +26,7 @@ public class GameStateManager : MonoBehaviour
     // Properties
     public bool IsGameActive => isGameActive;
     public bool IsShowdownPhase => isShowdownPhase;
+    public bool IsGamePaused => isGamePaused;
     public int CurrentRound => currentRound;
     public string CurrentPhase => currentPhase;
     public string CurrentPlayerTurn => currentPlayerTurn;
@@ -110,12 +113,33 @@ public class GameStateManager : MonoBehaviour
     }
 
     /// <summary>
+    /// Pause the game (e.g., during reconnection).
+    /// </summary>
+    public void PauseGame()
+    {
+        isGamePaused = true;
+        Debug.Log("GameStateManager: Game paused");
+        OnGamePausedChanged?.Invoke(true);
+    }
+
+    /// <summary>
+    /// Resume the game after pause.
+    /// </summary>
+    public void ResumeGame()
+    {
+        isGamePaused = false;
+        Debug.Log("GameStateManager: Game resumed");
+        OnGamePausedChanged?.Invoke(false);
+    }
+
+    /// <summary>
     /// Reset all game state.
     /// </summary>
     public void ResetState()
     {
         isGameActive = false;
         isShowdownPhase = false;
+        isGamePaused = false;
         currentRound = -1;
         currentPhase = "";
         currentPlayerTurn = "";
