@@ -250,16 +250,112 @@ func (b *TCPBridge) processPlayerAction(action string, amount int) string {
 		return ":G:Error|Invalid action type"
 	}
 
-	// TODO: Call backend API to process action
-	// Example: POST /api/v1/tables/{table_id}/action
-	// Request body: {"user_id": "...", "action": action, "amount": amount}
-
-	// For now, return simulated response
 	log.Printf("Processing action: %s, amount: %d", action, amount)
 
-	// Unity expected format: ":G:Type|Content"
-	response := fmt.Sprintf(":G:Which player turn|testplayer1:G:Table state|Name:TestTable:Cards:AH,KD,QS:TokensInGame:%d:CurrentBid:%d",
-		amount, amount)
+	// Call backend REST API
+	response, err := b.callPlayerActionAPI(action, amount)
+	if err != nil {
+		log.Printf("API call failed: %v", err)
+		return ":G:Error|Failed to process action"
+	}
 
 	return response
+}
+
+// callPlayerActionAPI calls the backend REST API to process player action
+func (b *TCPBridge) callPlayerActionAPI(action string, amount int) (string, error) {
+	// TODO: Get actual table_id and user_id from session/context
+	tableID := "default-table"
+	userID := "player1"
+
+	// Prepare request body
+	requestBody := map[string]interface{}{
+		"user_id": userID,
+		"action":  action,
+		"amount":  int32(amount),
+	}
+
+	reqBody, err := json.Marshal(requestBody)
+	if err != nil {
+		return "", fmt.Errorf("failed to marshal request: %w", err)
+	}
+
+	// Call backend API
+	apiURL := fmt.Sprintf("%s/api/v1/tables/%s/action", b.httpBaseURL, tableID)
+	resp, err := http.Post(apiURL, "application/json", bytes.NewBuffer(reqBody))
+	if err != nil {
+		return "", fmt.Errorf("failed to call API: %w", err)
+	}
+	defer resp.Body.Close()
+
+	// Read response
+	respBody, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return "", fmt.Errorf("failed to read response: %w", err)
+	}
+
+	if resp.StatusCode != http.StatusOK {
+		log.Printf("API returned non-OK status: %d, body: %s", resp.StatusCode, respBody)
+		return "", fmt.Errorf("API error: status %d", resp.StatusCode)
+	}
+
+	// Parse backend response and convert to Unity format
+	var apiResponse map[string]interface{}
+	if err := json.Unmarshal(respBody, &apiResponse); err != nil {
+		return "", fmt.Errorf("failed to parse response: %w", err)
+	}
+
+	// Convert backend response to Unity protocol format
+	unityResponse := b.convertToUnityFormat(apiResponse)
+	return unityResponse, nil
+}
+
+// convertToUnityFormat converts backend API response to Unity protocol format
+func (b *TCPBridge) convertToUnityFormat(apiResponse map[string]interface{}) string {
+	// Extract game state from API response
+	gameState, ok := apiResponse["game_state"].(map[string]interface{})
+	if !ok {
+		return ":G:Error|Invalid response format"
+	}
+
+	// Build Unity protocol response: ":G:Type|Content:G:Type|Content..."
+	var response strings.Builder
+
+	// Current player turn
+	if currentPlayerID, ok := gameState["current_player_id"].(string); ok {
+		response.WriteString(fmt.Sprintf(":G:Which player turn|%s", currentPlayerID))
+	}
+
+	// Table state
+	tableName := gameState["table_id"].(string)
+	pot := int32(gameState["pot"].(float64))
+	currentBet := int32(gameState["current_bet"].(float64))
+
+	response.WriteString(fmt.Sprintf(":G:Table state|Name:%s:TokensInGame:%d:CurrentBid:%d",
+		tableName, pot, currentBet))
+
+	// Community cards
+	if cards, ok := gameState["community_cards"].([]interface{}); ok && len(cards) > 0 {
+		cardStr := b.formatCards(cards)
+		response.WriteString(fmt.Sprintf(":G:Cards|%s", cardStr))
+	}
+
+	// Game phase
+	if phase, ok := gameState["phase"].(string); ok {
+		response.WriteString(fmt.Sprintf(":G:Round|%s", phase))
+	}
+
+	return response.String()
+}
+
+// formatCards converts card array to Unity format (e.g., "AH,KD,QS")
+func (b *TCPBridge) formatCards(cards []interface{}) string {
+	var cardStrs []string
+	for _, card := range cards {
+		cardMap := card.(map[string]interface{})
+		suit := cardMap["suit"].(string)
+		value := cardMap["value"].(string)
+		cardStrs = append(cardStrs, value+suit)
+	}
+	return strings.Join(cardStrs, ",")
 }
