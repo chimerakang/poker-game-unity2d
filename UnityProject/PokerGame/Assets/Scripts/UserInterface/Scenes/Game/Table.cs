@@ -126,6 +126,9 @@ public class Table : MonoBehaviour
     private GameStateManager gameStateManager;
     private UIController uiController;
     private PlayerActionHandler playerActionHandler;
+    private BetManager betManager;
+    private InfoMessageManager infoMessageManager;
+    private RoundInfoUI roundInfoUI;
 
     // Start is called before the first frame update
     void Start()
@@ -209,10 +212,35 @@ public class Table : MonoBehaviour
         actionHandlerObj.transform.SetParent(this.transform);
         playerActionHandler = actionHandlerObj.AddComponent<PlayerActionHandler>();
 
+        // Create BetManager
+        GameObject betManagerObj = new GameObject("BetManager");
+        betManagerObj.transform.SetParent(this.transform);
+        betManager = betManagerObj.AddComponent<BetManager>();
+        // Initialize with blinds from table settings
+        betManager.Initialize(MyGameManager.Instance.Table.SmallBlind, MyGameManager.Instance.Table.BigBlind);
+
+        // Create InfoMessageManager
+        GameObject infoMessageObj = new GameObject("InfoMessageManager");
+        infoMessageObj.transform.SetParent(this.transform);
+        infoMessageManager = infoMessageObj.AddComponent<InfoMessageManager>();
+        // Note: UI references (infoPanel, infoText) need to be assigned in Unity Editor
+
+        // Create RoundInfoUI
+        GameObject roundInfoObj = new GameObject("RoundInfoUI");
+        roundInfoObj.transform.SetParent(this.transform);
+        roundInfoUI = roundInfoObj.AddComponent<RoundInfoUI>();
+        // Initialize with blinds from table settings
+        roundInfoUI.Initialize(MyGameManager.Instance.Table.SmallBlind, MyGameManager.Instance.Table.BigBlind);
+        // Note: UI references need to be assigned in Unity Editor
+
         // Subscribe to manager events
         gameStateManager.OnGameActiveChanged += OnGameActiveChanged;
+        gameStateManager.OnPhaseChanged += OnPhaseChanged;
         gameStateManager.OnRoundChanged += OnRoundChangedByManager;
         gameStateManager.OnShowdownPhaseChanged += OnShowdownPhaseChanged;
+        betManager.OnMainPotChanged += OnMainPotChanged;
+        betManager.OnCurrentBetChanged += OnCurrentBetChanged;
+        betManager.OnPlayerBet += OnPlayerBet;
         playerActionHandler.OnActionSent += OnPlayerActionSent;
 
         // Initialize main player UI
@@ -249,6 +277,7 @@ public class Table : MonoBehaviour
         if (gameStateManager != null)
         {
             gameStateManager.OnGameActiveChanged -= OnGameActiveChanged;
+            gameStateManager.OnPhaseChanged -= OnPhaseChanged;
             gameStateManager.OnRoundChanged -= OnRoundChangedByManager;
             gameStateManager.OnShowdownPhaseChanged -= OnShowdownPhaseChanged;
         }
@@ -256,6 +285,13 @@ public class Table : MonoBehaviour
         if (playerActionHandler != null)
         {
             playerActionHandler.OnActionSent -= OnPlayerActionSent;
+        }
+
+        if (betManager != null)
+        {
+            betManager.OnMainPotChanged -= OnMainPotChanged;
+            betManager.OnCurrentBetChanged -= OnCurrentBetChanged;
+            betManager.OnPlayerBet -= OnPlayerBet;
         }
 
         Debug.Log("Table scene cleanup completed - all events unsubscribed");
@@ -1348,12 +1384,38 @@ public class Table : MonoBehaviour
     }
 
     /// <summary>
+    /// Handle phase change from GameStateManager.
+    /// </summary>
+    private void OnPhaseChanged(string phaseName)
+    {
+        Debug.Log($"Phase changed to: {phaseName}");
+
+        // Update RoundInfoUI
+        if (roundInfoUI != null)
+        {
+            roundInfoUI.UpdatePhase(phaseName);
+        }
+
+        // Display phase change message
+        if (infoMessageManager != null)
+        {
+            infoMessageManager.OnPhaseChanged(phaseName);
+        }
+    }
+
+    /// <summary>
     /// Handle round change from GameStateManager.
     /// </summary>
     private void OnRoundChangedByManager(int roundNumber)
     {
         this.round = roundNumber;
         Debug.Log($"Round changed to: {roundNumber}");
+
+        // Update RoundInfoUI
+        if (roundInfoUI != null)
+        {
+            roundInfoUI.UpdateRound(roundNumber);
+        }
     }
 
     /// <summary>
@@ -1372,6 +1434,45 @@ public class Table : MonoBehaviour
     {
         Debug.Log($"Player action sent: {actionType}, amount: {amount}");
         // Network layer will handle sending to server
+    }
+
+    /// <summary>
+    /// Handle main pot changed from BetManager.
+    /// </summary>
+    private void OnMainPotChanged(int newPot)
+    {
+        Debug.Log($"Main pot updated: {newPot}");
+
+        // Update RoundInfoUI
+        if (roundInfoUI != null)
+        {
+            roundInfoUI.UpdatePot(newPot);
+        }
+
+        // TODO: Update UI via UIController.UpdateMainPot(newPot)
+    }
+
+    /// <summary>
+    /// Handle current bet changed from BetManager.
+    /// </summary>
+    private void OnCurrentBetChanged(int newBet)
+    {
+        Debug.Log($"Current bet updated: {newBet}");
+        // TODO: Update UI via UIController.UpdateCurrentBet(newBet)
+    }
+
+    /// <summary>
+    /// Handle player bet from BetManager.
+    /// </summary>
+    private void OnPlayerBet(string playerNick, int amount, string actionType)
+    {
+        Debug.Log($"{playerNick} {actionType} {amount}");
+
+        // Display info message
+        if (infoMessageManager != null)
+        {
+            infoMessageManager.OnPlayerAction(playerNick, actionType, amount);
+        }
     }
 
     // TODO je�li dodamy tak� metod� do PopupText, wyrzuci�

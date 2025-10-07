@@ -29,11 +29,12 @@ type GameTable struct {
 	BigBlindPos     int       `json:"big_blind_position"`
 
 	// 下注信息
-	Pot                int32 `json:"pot"`                  // 底池
-	CurrentBet         int32 `json:"current_bet"`          // 當前最高下注
-	MinRaise           int32 `json:"min_raise"`            // 最小加注額
-	SmallBlindAmount   int32 `json:"small_blind_amount"`   // 小盲注額
-	BigBlindAmount     int32 `json:"big_blind_amount"`     // 大盲注額
+	Pot                int32       `json:"pot"`                  // 底池（總計）
+	PotManager         *PotManager `json:"pot_manager"`          // 彩池管理器
+	CurrentBet         int32       `json:"current_bet"`          // 當前最高下注
+	MinRaise           int32       `json:"min_raise"`            // 最小加注額
+	SmallBlindAmount   int32       `json:"small_blind_amount"`   // 小盲注額
+	BigBlindAmount     int32       `json:"big_blind_amount"`     // 大盲注額
 
 	// 控制標誌
 	IsGameActive       bool      `json:"is_game_active"`
@@ -86,6 +87,7 @@ func NewGameTable(tableID, name string, maxPlayer int, smallBlind, bigBlind int3
 		Players:        make([]*Player, 0, maxPlayer),
 		CommunityCards: NewCardsCollection(),
 		Deck:           NewDeck(),
+		PotManager:     NewPotManager(),
 
 		Phase:             PhaseWaiting,
 		DealerPosition:    0,
@@ -478,38 +480,77 @@ func (gt *GameTable) dealRiver() {
 
 // showdown 攤牌
 func (gt *GameTable) showdown() {
-	activeWinners := gt.determineWinners()
-	if len(activeWinners) == 0 {
+	// 1. 收集玩家投注記錄
+	contributions := gt.collectPlayerContributions()
+
+	// 2. 計算主彩池和邊池
+	if err := gt.PotManager.CalculatePots(contributions); err != nil {
+		fmt.Printf("Error calculating pots: %v\n", err)
 		gt.endGame()
 		return
 	}
 
-	// 分配獎池
-	winAmount := gt.Pot / int32(len(activeWinners))
-	remainder := gt.Pot % int32(len(activeWinners))
+	// 3. 獲取未棄牌的玩家列表
+	activePlayers := gt.getActivePlayerIDs()
+	if len(activePlayers) == 0 {
+		gt.endGame()
+		return
+	}
 
+	// 4. 創建玩家映射並評估手牌
+	playerMap := make(map[string]*Player)
+	for _, player := range gt.Players {
+		if player.IsInGame() && !player.HasFolded() {
+			// 預先評估手牌強度
+			player.GetHandStrength(gt.CommunityCards)
+			playerMap[player.UserID] = player
+		}
+	}
+
+	// 5. 使用改進的determineWinnersWithPots方法分配彩池
+	distributions := gt.distributePotsToWinners(playerMap, activePlayers)
+
+	// 6. 驗證分配結果
+	if err := gt.PotManager.ValidateDistribution(distributions); err != nil {
+		fmt.Printf("Warning: Pot distribution validation failed: %v\n", err)
+	}
+
+	// 7. 應用分配結果並記錄獲勝者
 	var winnerInfos []WinnerInfo
-	for i, winner := range activeWinners {
-		amount := winAmount
-		if i < int(remainder) {
-			amount++ // 余數分給前面的獲勝者
+	winnerAmounts := make(map[string]int32) // 累計每個玩家的總獲勝金額
+
+	for _, dist := range distributions {
+		player := playerMap[dist.WinnerID]
+		if player == nil {
+			continue
 		}
 
-		winner.WinChips(amount)
-		winner.AddXP(10) // 獲勝加經驗值
+		// 累計獲勝金額
+		winnerAmounts[dist.WinnerID] += dist.Amount
+		player.WinChips(dist.Amount)
+	}
 
-		handEval := winner.GetHandStrength(gt.CommunityCards)
+	// 8. 創建獲勝者信息（只為實際獲勝的玩家創建一次記錄）
+	for playerID, totalAmount := range winnerAmounts {
+		player := playerMap[playerID]
+		if player == nil {
+			continue
+		}
+
+		player.AddXP(10) // 獲勝加經驗值
+		handEval := player.GetHandStrength(gt.CommunityCards)
 		winningCards := NewCardsCollectionWithCards(handEval.BestHand)
+
 		winnerInfos = append(winnerInfos, WinnerInfo{
-			PlayerID:     winner.UserID,
-			PlayerName:   winner.Nickname,
+			PlayerID:     player.UserID,
+			PlayerName:   player.Nickname,
 			HandRank:     handEval.Rank,
 			WinningCards: winningCards,
-			WinAmount:    amount,
+			WinAmount:    totalAmount,
 		})
 	}
 
-	// 記錄獲勝者
+	// 9. 記錄獲勝者
 	gt.WinnerLogs = append(gt.WinnerLogs, WinnerLog{
 		HandNumber: gt.HandCount,
 		Winners:    winnerInfos,
@@ -518,7 +559,7 @@ func (gt *GameTable) showdown() {
 
 	gt.Phase = PhaseShowdown
 
-	// 等待一段時間後開始下一手
+	// 10. 等待一段時間後開始下一手
 	time.AfterFunc(5*time.Second, func() {
 		if len(gt.Players) >= 2 {
 			gt.startNewHand()
@@ -526,6 +567,175 @@ func (gt *GameTable) showdown() {
 			gt.endGame()
 		}
 	})
+}
+
+// collectPlayerContributions 收集玩家投注記錄
+func (gt *GameTable) collectPlayerContributions() []*PlayerContribution {
+	contributions := make([]*PlayerContribution, 0)
+
+	for _, player := range gt.Players {
+		if player.IsInGame() {
+			totalBet := player.GetTotalBetThisHand()
+			if totalBet > 0 {
+				contributions = append(contributions, &PlayerContribution{
+					PlayerID:    player.UserID,
+					TotalBet:    totalBet,
+					IsAllIn:     player.IsAllIn(),
+					AllInAmount: totalBet,
+				})
+			}
+		}
+	}
+
+	return contributions
+}
+
+// getActivePlayerIDs 獲取未棄牌的玩家ID列表
+func (gt *GameTable) getActivePlayerIDs() []string {
+	activeIDs := make([]string, 0)
+	for _, player := range gt.Players {
+		if player.IsInGame() && !player.HasFolded() {
+			activeIDs = append(activeIDs, player.UserID)
+		}
+	}
+	return activeIDs
+}
+
+// distributePotsToWinners 分配彩池給獲勝者
+func (gt *GameTable) distributePotsToWinners(playerMap map[string]*Player, activePlayers []string) []*PotDistribution {
+	distributions := make([]*PotDistribution, 0)
+	comparer := NewHandsComparer()
+
+	// 如果沒有邊池，簡單分配主彩池
+	if len(gt.PotManager.SidePots) == 0 && gt.PotManager.MainPot > 0 {
+		winners := gt.determineWinnersForActivePlayers(playerMap, activePlayers, comparer)
+		winAmount := gt.PotManager.MainPot / int32(len(winners))
+		remainder := gt.PotManager.MainPot % int32(len(winners))
+
+		for i, winnerID := range winners {
+			amount := winAmount
+			if i < int(remainder) {
+				amount++
+			}
+
+			distributions = append(distributions, &PotDistribution{
+				WinnerID:   winnerID,
+				Amount:     amount,
+				PotType:    "main",
+				PotIndex:   -1,
+				IsShared:   len(winners) > 1,
+				ShareCount: len(winners),
+			})
+		}
+	} else {
+		// 有邊池的情況 - 從最後一個邊池開始分配
+		for i := len(gt.PotManager.SidePots) - 1; i >= 0; i-- {
+			sidePot := gt.PotManager.SidePots[i]
+
+			// 找出有資格參與此邊池且未棄牌的玩家
+			eligibleActive := gt.filterEligiblePlayers(sidePot.EligiblePlayers, activePlayers)
+			if len(eligibleActive) == 0 {
+				continue
+			}
+
+			// 確定此邊池的獲勝者
+			winners := gt.determineWinnersForActivePlayers(playerMap, eligibleActive, comparer)
+			winAmount := sidePot.Amount / int32(len(winners))
+			remainder := sidePot.Amount % int32(len(winners))
+
+			for j, winnerID := range winners {
+				amount := winAmount
+				if j < int(remainder) {
+					amount++
+				}
+
+				potType := "side"
+				if i == 0 {
+					potType = "main"
+				}
+
+				distributions = append(distributions, &PotDistribution{
+					WinnerID:   winnerID,
+					Amount:     amount,
+					PotType:    potType,
+					PotIndex:   i,
+					IsShared:   len(winners) > 1,
+					ShareCount: len(winners),
+				})
+			}
+		}
+	}
+
+	return distributions
+}
+
+// determineWinnersForActivePlayers 為指定玩家確定獲勝者
+func (gt *GameTable) determineWinnersForActivePlayers(playerMap map[string]*Player, playerIDs []string, comparer *HandsComparer) []string {
+	if len(playerIDs) == 0 {
+		return nil
+	}
+
+	if len(playerIDs) == 1 {
+		return playerIDs
+	}
+
+	// 評估所有玩家的牌力
+	type playerEval struct {
+		playerID   string
+		evaluation *HandEvaluation
+	}
+
+	evaluations := make([]playerEval, 0)
+	for _, playerID := range playerIDs {
+		player := playerMap[playerID]
+		if player == nil {
+			continue
+		}
+
+		eval := player.GetHandStrength(gt.CommunityCards)
+		evaluations = append(evaluations, playerEval{
+			playerID:   playerID,
+			evaluation: eval,
+		})
+	}
+
+	// 找出最強的牌力
+	winners := []string{}
+	if len(evaluations) > 0 {
+		bestEval := evaluations[0].evaluation
+		winners = append(winners, evaluations[0].playerID)
+
+		for i := 1; i < len(evaluations); i++ {
+			comparison := comparer.CompareHands(evaluations[i].evaluation, bestEval)
+			if comparison > 0 {
+				// 找到更強的牌
+				bestEval = evaluations[i].evaluation
+				winners = []string{evaluations[i].playerID}
+			} else if comparison == 0 {
+				// 平手
+				winners = append(winners, evaluations[i].playerID)
+			}
+		}
+	}
+
+	return winners
+}
+
+// filterEligiblePlayers 過濾出有資格且仍在遊戲中的玩家
+func (gt *GameTable) filterEligiblePlayers(eligible []string, active []string) []string {
+	eligibleMap := make(map[string]bool)
+	for _, id := range eligible {
+		eligibleMap[id] = true
+	}
+
+	result := make([]string, 0)
+	for _, id := range active {
+		if eligibleMap[id] {
+			result = append(result, id)
+		}
+	}
+
+	return result
 }
 
 // determineWinners 確定獲勝者

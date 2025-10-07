@@ -189,6 +189,19 @@ type PlayerActionRequest struct {
 func (b *TCPBridge) handleGameRequest(request string) string {
 	request = strings.TrimSpace(request)
 
+	// Handle HEARTBEAT_PING
+	if request == "HEARTBEAT_PING" {
+		log.Println("Received HEARTBEAT_PING, responding with HEARTBEAT_PONG")
+		return "HEARTBEAT_PONG"
+	}
+
+	// Handle RECONNECT request
+	if strings.HasPrefix(request, "RECONNECT:") {
+		token := strings.TrimPrefix(request, "RECONNECT:")
+		log.Printf("Received RECONNECT request with token: %s", token)
+		return b.handleReconnect(token)
+	}
+
 	// Handle legacy "100" start game request
 	if request == "100" {
 		return ":G:Status|Game started:G:Round|0"
@@ -358,4 +371,141 @@ func (b *TCPBridge) formatCards(cards []interface{}) string {
 		cardStrs = append(cardStrs, value+suit)
 	}
 	return strings.Join(cardStrs, ",")
+}
+
+// handleReconnect processes player reconnection with token validation
+func (b *TCPBridge) handleReconnect(token string) string {
+	log.Printf("Processing reconnection request with token: %s", token)
+
+	// Step 1: Validate reconnection token via backend API
+	apiURL := fmt.Sprintf("%s/api/v1/reconnect/validate", b.httpBaseURL)
+	reqBody, _ := json.Marshal(map[string]string{"token": token})
+
+	resp, err := http.Post(apiURL, "application/json", bytes.NewBuffer(reqBody))
+	if err != nil {
+		log.Printf("Token validation failed: %v", err)
+		return ":G:Error|Reconnection failed - server error"
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		log.Printf("Invalid token: status %d", resp.StatusCode)
+		return ":G:Error|Invalid reconnection token"
+	}
+
+	// Step 2: Parse validation response to get player and table info
+	var validationResp struct {
+		UserID  string `json:"user_id"`
+		TableID string `json:"table_id"`
+		Valid   bool   `json:"valid"`
+	}
+
+	if err := json.NewDecoder(resp.Body).Decode(&validationResp); err != nil {
+		log.Printf("Failed to parse validation response: %v", err)
+		return ":G:Error|Reconnection failed - invalid response"
+	}
+
+	if !validationResp.Valid {
+		return ":G:Error|Session expired"
+	}
+
+	// Step 3: Retrieve current game state from backend
+	stateURL := fmt.Sprintf("%s/api/v1/tables/%s/state", b.httpBaseURL, validationResp.TableID)
+	stateResp, err := http.Get(stateURL)
+	if err != nil {
+		log.Printf("Failed to get game state: %v", err)
+		return ":G:Error|Failed to retrieve game state"
+	}
+	defer stateResp.Body.Close()
+
+	if stateResp.StatusCode != http.StatusOK {
+		log.Printf("Failed to get state: status %d", stateResp.StatusCode)
+		return ":G:Error|Table not found"
+	}
+
+	// Step 4: Parse game state
+	stateBody, err := io.ReadAll(stateResp.Body)
+	if err != nil {
+		log.Printf("Failed to read state response: %v", err)
+		return ":G:Error|Failed to read game state"
+	}
+
+	var gameStateResp map[string]interface{}
+	if err := json.Unmarshal(stateBody, &gameStateResp); err != nil {
+		log.Printf("Failed to parse game state: %v", err)
+		return ":G:Error|Invalid game state format"
+	}
+
+	// Step 5: Convert to Unity protocol format
+	unityResponse := b.convertReconnectStateToUnity(gameStateResp, validationResp.UserID)
+
+	log.Printf("Reconnection successful for user %s to table %s", validationResp.UserID, validationResp.TableID)
+	return unityResponse
+}
+
+// convertReconnectStateToUnity converts full game state to Unity reconnect format
+func (b *TCPBridge) convertReconnectStateToUnity(stateResp map[string]interface{}, userID string) string {
+	gameState, ok := stateResp["game_state"].(map[string]interface{})
+	if !ok {
+		return ":G:Error|Invalid state format"
+	}
+
+	var response strings.Builder
+
+	// Reconnect status
+	response.WriteString(":G:Reconnect|Success")
+
+	// Current player turn
+	if currentPlayerID, ok := gameState["current_player_id"].(string); ok {
+		response.WriteString(fmt.Sprintf(":G:Which player turn|%s", currentPlayerID))
+	}
+
+	// Table state with pot and current bet
+	tableName := gameState["table_id"].(string)
+	pot := int32(gameState["pot"].(float64))
+	currentBet := int32(gameState["current_bet"].(float64))
+
+	response.WriteString(fmt.Sprintf(":G:Table state|Name:%s:TokensInGame:%d:CurrentBid:%d",
+		tableName, pot, currentBet))
+
+	// Community cards (if available)
+	if cards, ok := gameState["community_cards"].([]interface{}); ok && len(cards) > 0 {
+		cardStr := b.formatCards(cards)
+		response.WriteString(fmt.Sprintf(":G:Cards|%s", cardStr))
+	}
+
+	// Game phase/round
+	if phase, ok := gameState["phase"].(string); ok {
+		response.WriteString(fmt.Sprintf(":G:Round|%s", phase))
+	}
+
+	// Player states (all players at table)
+	if players, ok := gameState["players"].([]interface{}); ok {
+		for _, p := range players {
+			player := p.(map[string]interface{})
+			playerID := player["user_id"].(string)
+			chips := int32(player["chips"].(float64))
+			bet := int32(player["current_bet"].(float64))
+			status := player["status"].(string)
+
+			response.WriteString(fmt.Sprintf(":G:Player|%s:Chips:%d:Bet:%d:Status:%s",
+				playerID, chips, bet, status))
+		}
+	}
+
+	// User's hole cards (only send to the reconnecting player)
+	if players, ok := gameState["players"].([]interface{}); ok {
+		for _, p := range players {
+			player := p.(map[string]interface{})
+			if player["user_id"].(string) == userID {
+				if holeCards, ok := player["hole_cards"].([]interface{}); ok && len(holeCards) > 0 {
+					cardStr := b.formatCards(holeCards)
+					response.WriteString(fmt.Sprintf(":G:Your cards|%s", cardStr))
+				}
+				break
+			}
+		}
+	}
+
+	return response.String()
 }

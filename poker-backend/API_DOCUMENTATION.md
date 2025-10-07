@@ -15,6 +15,7 @@
 - ✅ **玩家動作** - 支援所有德州撲克動作（fold, check, call, raise, all-in）
 - ✅ **即時事件** - gRPC streaming 實現即時遊戲狀態同步
 - ✅ **德州撲克引擎** - 完整的牌力評估和遊戲邏輯
+- ✅ **彩池管理系統** - 主彩池和邊池計算與分配（支援多個 All-in 場景）
 - ✅ **多桌併發** - 支援同時運行多個遊戲桌
 
 ## REST API 端點
@@ -454,10 +455,46 @@ curl -X POST http://localhost:8080/api/v1/tables/join \
 - [ ] 統計數據分析
 - [ ] 錦標賽模式
 
+## 核心系統文檔
+
+### 彩池管理系統 (Pot Manager)
+
+詳細的彩池管理 API 文檔請參考：[POT_MANAGER_API.md](POT_MANAGER_API.md)
+
+**主要功能:**
+- 主彩池和邊池計算
+- 多個 All-in 場景處理
+- 彩池分配和驗證
+- 平分彩池（Tie）處理
+
+**快速示例:**
+```go
+// 創建彩池管理器
+pm := NewPotManager()
+
+// 計算彩池（處理 All-in）
+contributions := []*PlayerContribution{
+    {PlayerID: "A", TotalBet: 30, IsAllIn: true},
+    {PlayerID: "B", TotalBet: 100, IsAllIn: false},
+}
+pm.CalculatePots(contributions)
+
+// 分配彩池給獲勝者
+distributions, _ := pm.DistributePots(playerMap, activePlayers)
+
+// 驗證分配正確性
+pm.ValidateDistribution(distributions)
+```
+
 ## 支援
 
 如有問題或需要協助，請聯繫開發團隊或查看源代碼。
 
+**相關文檔:**
+- [POT_MANAGER_API.md](POT_MANAGER_API.md) - 彩池管理系統完整 API
+- [PRODUCTION_DEPLOYMENT_GUIDE.md](PRODUCTION_DEPLOYMENT_GUIDE.md) - 生產環境部署指南
+- [SYSTEM_HEALTH_REPORT.md](SYSTEM_HEALTH_REPORT.md) - 系統健康報告
+
 ---
 **Generated with Claude Code**
-**Last Updated**: 2024-09-25
+**Last Updated**: 2025-10-06

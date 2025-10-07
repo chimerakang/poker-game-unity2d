@@ -326,6 +326,11 @@ func (p *Player) GetAvailableActions(currentBet, minRaise int32) []PlayerAction 
 	return actions
 }
 
+// GetTotalBetThisHand 獲取本局總下注額
+func (p *Player) GetTotalBetThisHand() int32 {
+	return p.TotalBet
+}
+
 // GetDisplayStatus 獲取顯示狀態
 func (p *Player) GetDisplayStatus() string {
 	switch p.Status {
